@@ -184,15 +184,15 @@ fn inst_name(s : model::Store) -> String {
   }
 }
 
-fn inst_meta(s : model::Store) -> String {
-  match s.current_inst() {
-    Some(i) => if i.spt_version != "" { "SPT \{i.spt_version}" } else { i.layout }
-    None => "点击选择本地目录"
-  }
-}
-
-/// The sidebar's instance picker: a flat button opening the instance popover (list ↔ import, one popover).
+/// The sidebar's instance picker: a 40pt full-width flat capsule (radius=20 matching invar's morph droplet)
+/// opening the instance popover (list ↔ import, one popover).
 fn InstancePicker(parent : view::View, root~ : view::View, s~ : model::Store) -> view::View {
+  let draw_face = fn(bx : view::View) -> Unit {
+    bx.padding((12.0, 0.0, 12.0, 0.0)).gap(8.0)
+    <icons::Icon in={bx} name="server" size={16.0} color_by=>{ink2()} />
+    <Label in={bx} text_by=>{inst_name(s)} size={13.5} weight={600} lines={1} grow />
+    <icons::Icon in={bx} name="chevrons-up-down" size={14.0} color_by=>{ink2()} />
+  }
   lg::liquid_popover_node(
     parent,
     root,
@@ -204,27 +204,24 @@ fn InstancePicker(parent : view::View, root~ : view::View, s~ : model::Store) ->
       }
     },
     fn() { "切换 SPT 实例" },
-    fn(trig : view::View, _d : headless::Disclosure) -> Unit {
-      let _ = lg::liquid_button_node(
-        trig,
-        fn() { inst_name(s) },
-        fn() { s.inst_open.set(!s.inst_open.untracked()) },
-        flat=true,
-        height=52.0,
-        radius=12.0,
-        pad_x=12.0,
-        content=fn(c : view::View) -> Unit {
-          c.grow(1.0).min_width(0.0).row(false).gap(2.0)
-          <ui::Col in={c} grow={1.0} min_width={0.0} gap={1.0}>
-            <ui::Row align={.Middle} gap={8.0}>
-              <icons::Icon name="server" size={15.0} color_by=>{ink2()} />
-              <Label text_by=>{inst_name(s)} size={13.0} weight={600} lines={1} grow />
-              <icons::Icon name="chevrons-up-down" size={13.0} color_by=>{ink2()} />
-            </ui::Row>
-            <Label text_by=>{inst_meta(s)} size={11.0} tabular secondary lines={1} pad_left={23.0} />
-          </ui::Col>
-        },
-      ).grow(1.0)
+    fn(trig : view::View, d : headless::Disclosure) -> Unit {
+      trig
+        .row(true)
+        .width_share(1.0)
+        .height(40.0)
+        .radius(20.0)
+        .lines_up(view::Along::Middle)
+        .ground(fn() {
+          if d.pressed() || d.open() {
+            lg::surface().row_selected
+          } else if d.hovered() {
+            lg::surface().card_secondary
+          } else {
+            lg::surface().card
+          }
+        })
+        .edge(fn() { (lg::hairline_w, lg::surface().separator) })
+      draw_face(trig)
     },
     fn() { "SPT 实例" },
     fn(pop : view::View) -> Unit { instance_popover_body(pop, s) },
@@ -232,6 +229,8 @@ fn InstancePicker(parent : view::View, root~ : view::View, s~ : model::Store) ->
     width=380.0,
     radius=pop_r,
     pad=pop_pad,
+    anchor_size=(220.0, 40.0),
+    trigger_face=draw_face,
   )
 }
 
@@ -239,7 +238,7 @@ fn inst_row(i : model::Inst, current : String, on_press : () -> Unit) -> lg::Liq
   lg::LiquidListRow::new(
     title=if i.name != "" { i.name } else { model::str_basename(i.root) },
     subtitle=i.root,
-    value="SPT \{i.spt_version}",
+    value=if i.spt_version != "" { "SPT \{i.spt_version}" } else { "" },
     active=i.root == current,
     on_press=on_press,
   )

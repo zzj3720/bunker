@@ -188,3 +188,51 @@ test "config page filters files live via config_query" {
   lg::assert_apple_ui(t, label="bunker_config_filtered")
   t.dispose()
 }
+
+test "instance picker toggles popover directly and hides empty spt_version" {
+  let s = model::Store::demo()
+  s.instances.set([
+    model::Inst::{
+      root: "C:\\Games\\SPT-4.1.6",
+      name: "SPT 4.1.6",
+      layout: "spt_runtime",
+      spt_version: "4.1.6",
+      eft_version: "0.16.1",
+      server_mods_dir: "",
+      client_plugins_dir: "",
+      profiles_dir: "",
+      server_exe: "",
+      client_exe: "",
+      valid: true,
+      problems: [],
+    },
+    model::Inst::{
+      root: "C:\\Games\\SPT-4.0",
+      name: "SPT 4.0.13",
+      layout: "spt_data",
+      spt_version: "",
+      eft_version: "",
+      server_mods_dir: "",
+      client_plugins_dir: "",
+      profiles_dir: "",
+      server_exe: "",
+      client_exe: "",
+      valid: true,
+      problems: [],
+    },
+  ])
+  s.current.set("C:\\Games\\SPT-4.1.6")
+  let t = open_tree(s, false, 1200.0)
+  debug_assert(!s.inst_open.untracked(), "instance popover starts closed")
+  t.tap_text("SPT 4.1.6")
+  t.run_for(600.0)
+  debug_assert(s.inst_open.untracked(), "instance popover opens on click")
+  debug_assert(t.find("SPT 4.0.13").is_some(), "lists second instance")
+  debug_assert(inst_row(s.instances.untracked()[1], "", fn() {}).value == "", "no bare trailing 'SPT ' when spt_version is empty")
+  debug_assert(inst_row(s.instances.untracked()[0], "", fn() {}).value == "SPT 4.1.6", "shows SPT version when present")
+  lg::assert_apple_ui(t, label="bunker_instance_picker_toggled", allow_large_overlay=true)
+  t.tap_text("SPT 4.1.6")
+  t.run_for(600.0)
+  debug_assert(!s.inst_open.untracked(), "instance popover closes on second click")
+  t.dispose()
+}

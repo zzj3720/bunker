@@ -315,6 +315,16 @@ fn OverviewStrip(parent : view::View, s~ : model::Store) -> view::View {
 
 /// The launch button (prominent glass) and its compatibility gate popover (step 1 ↔ step 2 in place).
 fn LaunchButton(parent : view::View, root~ : view::View, s~ : model::Store) -> view::View {
+  let launch_label = fn() -> String {
+    let g = s.game.get()
+    if g == "launching" {
+      "正在启动…"
+    } else if g == "running" {
+      "游戏运行中"
+    } else {
+      "一键启动游戏"
+    }
+  }
   lg::liquid_popover_node(
     parent,
     root,
@@ -332,16 +342,7 @@ fn LaunchButton(parent : view::View, root~ : view::View, s~ : model::Store) -> v
         prominent
         height={36.0}
         pad_x={18.0}
-        label_by=>{
-          let g = s.game.get()
-          if g == "launching" {
-            "正在启动…"
-          } else if g == "running" {
-            "游戏运行中"
-          } else {
-            "一键启动游戏"
-          }
-        }
+        label_by={launch_label}
         on_press=>{s.try_launch()}
         disabled_by=>{s.game.get() == "launching" || s.current.get() == ""}
       />
@@ -352,18 +353,42 @@ fn LaunchButton(parent : view::View, root~ : view::View, s~ : model::Store) -> v
     width=500.0,
     radius=pop_r,
     pad=pop_pad,
+    anchor_size=(124.0, 36.0),
+    trigger_face=fn(bx : view::View) -> Unit {
+      <Label in={bx} text_by={launch_label} size={13.5} weight={600} lines={1} />
+    },
   )
 }
 
 fn RolePicker(parent : view::View, root~ : view::View, s~ : model::Store) -> view::View {
+  let draw_face = fn(bx : view::View) -> Unit {
+    bx.padding((14.0, 0.0, 14.0, 0.0))
+    <Label in={bx} text="切换" size={13.5} weight={500} lines={1} />
+  }
   lg::liquid_popover_node(
     parent,
     root,
     fn() { s.role_open.get() },
     fn(v : Bool) -> Unit { s.role_open.set(v) },
     fn() { "切换角色" },
-    fn(trig : view::View, _d : headless::Disclosure) -> Unit {
-      <lg::Button in={trig} flat height={36.0} pad_x={14.0} label="切换" on_press=>{s.role_open.set(!s.role_open.untracked())} />
+    fn(trig : view::View, d : headless::Disclosure) -> Unit {
+      trig
+        .row(true)
+        .height(36.0)
+        .radius(18.0)
+        .lines_up(view::Along::Middle)
+        .lies_along(view::Lies::Middle)
+        .ground(fn() {
+          if d.pressed() || d.open() {
+            lg::surface().row_selected
+          } else if d.hovered() {
+            lg::surface().card_secondary
+          } else {
+            lg::surface().well_bg
+          }
+        })
+        .edge(fn() { (lg::hairline_w, lg::surface().separator) })
+      draw_face(trig)
     },
     fn() { "选择出战角色" },
     fn(pop : view::View) -> Unit { role_popover_body(pop, s) },
@@ -371,6 +396,8 @@ fn RolePicker(parent : view::View, root~ : view::View, s~ : model::Store) -> vie
     width=340.0,
     radius=pop_r,
     pad=pop_pad,
+    anchor_size=(58.0, 36.0),
+    trigger_face=draw_face,
   )
 }
 

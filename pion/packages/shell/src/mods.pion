@@ -323,15 +323,25 @@ fn InstallPicker(parent : view::View, root~ : view::View, s~ : model::Store) -> 
       }
     },
     fn() { "安装 Mod" },
-    fn(trig : view::View, _d : headless::Disclosure) -> Unit {
-      <lg::Button
-        in={trig}
-        prominent
-        height={36.0}
-        pad_x={14.0}
-        label="安装 Mod"
-        on_press=>{s.install_open.set(!s.install_open.untracked())}
-      />
+    fn(trig : view::View, d : headless::Disclosure) -> Unit {
+      trig
+        .row(true)
+        .height(36.0)
+        .radius(18.0)
+        .padding((14.0, 0.0, 14.0, 0.0))
+        .lines_up(view::Along::Middle)
+        .lies_along(view::Lies::Middle)
+        .ground(fn() {
+          let base = lg::surface().accent
+          if d.pressed() {
+            lg::alpha(base, 0.82)
+          } else if d.hovered() {
+            lg::alpha(base, 0.92)
+          } else {
+            base
+          }
+        })
+      <Label in={trig} text="安装 Mod" size={13.5} weight={600} lines={1} color_by=>{lg::white} />
     },
     fn() { "安装新 Mod" },
     fn(pop : view::View) -> Unit { install_popover_body(pop, s) },
@@ -339,6 +349,10 @@ fn InstallPicker(parent : view::View, root~ : view::View, s~ : model::Store) -> 
     width=440.0,
     radius=pop_r,
     pad=pop_pad,
+    anchor_size=(96.0, 36.0),
+    trigger_face=fn(bx : view::View) -> Unit {
+      <Label in={bx} text="安装 Mod" size={13.5} weight={600} lines={1} />
+    },
   )
 }
 
