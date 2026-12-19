@@ -13,6 +13,7 @@ pub struct Store {
   pub mods_filter : signals::Signal[String]
   pub snapshots : signals::Signal[Array[Snap]]
   pub configs : signals::Signal[Array[ConfigFile]]
+  pub config_query : signals::Signal[String]
   pub config_path : signals::Signal[String]
   pub config_text : signals::Signal[String]
   pub config_check : signals::Signal[String]
@@ -48,38 +49,39 @@ pub fn Store::new(
 ) -> Store {
   Store::{
     page: signals::signal(Page::Play),
-    instances: signals::signal_by([], fn(_a, _b) { false }),
+    instances: signals::signal_by([], same=fn(_a, _b) { false }),
     current: signals::signal(""),
-    characters: signals::signal_by([], fn(_a, _b) { false }),
+    characters: signals::signal_by([], same=fn(_a, _b) { false }),
     character: signals::signal(""),
-    mods: signals::signal_by([], fn(_a, _b) { false }),
+    mods: signals::signal_by([], same=fn(_a, _b) { false }),
     mods_loaded: signals::signal(false),
     mods_query: signals::signal(""),
     mods_filter: signals::signal("all"),
-    snapshots: signals::signal_by([], fn(_a, _b) { false }),
-    configs: signals::signal_by([], fn(_a, _b) { false }),
+    snapshots: signals::signal_by([], same=fn(_a, _b) { false }),
+    configs: signals::signal_by([], same=fn(_a, _b) { false }),
+    config_query: signals::signal(""),
     config_path: signals::signal(""),
     config_text: signals::signal(""),
     config_check: signals::signal(""),
     server: signals::signal(server_unknown),
-    log: signals::signal_by([], fn(_a, _b) { false }),
+    log: signals::signal_by([], same=fn(_a, _b) { false }),
     game: signals::signal("idle"),
     clean_cache: signals::signal(true),
     minimize: signals::signal(false),
     inst_open: signals::signal(false),
     inst_step: signals::signal(1),
-    found: signals::signal_by([], fn(_a, _b) { false }),
+    found: signals::signal_by([], same=fn(_a, _b) { false }),
     probe_path: signals::signal(""),
-    probe: signals::signal_by(None, fn(_a, _b) { false }),
+    probe: signals::signal_by(None, same=fn(_a, _b) { false }),
     role_open: signals::signal(false),
     install_open: signals::signal(false),
     install_step: signals::signal(1),
-    plan: signals::signal_by(None, fn(_a, _b) { false }),
+    plan: signals::signal_by(None, same=fn(_a, _b) { false }),
     gate_open: signals::signal(false),
     gate_step: signals::signal(1),
     console_open: signals::signal(false),
     busy: signals::signal(""),
-    toast: signals::signal_by(None, fn(_a, _b) { false }),
+    toast: signals::signal_by(None, same=fn(_a, _b) { false }),
     tz_offset_min,
     send_fn: send,
     next_id: 1,
@@ -887,6 +889,23 @@ pub fn Store::mods_shown(self : Store) -> Array[ModItem] {
       if hit {
         out.push(m)
       }
+    }
+  }
+  out
+}
+
+pub fn Store::configs_shown(self : Store) -> Array[ConfigFile] {
+  let q = str_lower(str_trim(self.config_query.get()))
+  let all = self.configs.get()
+  if q == "" {
+    return all
+  }
+  let out : Array[ConfigFile] = []
+  for cf in all {
+    if str_contains(str_lower(str_basename(cf.path)), q) ||
+       str_contains(str_lower(cf.owner), q) ||
+       str_contains(str_lower(cf.path), q) {
+      out.push(cf)
     }
   }
   out

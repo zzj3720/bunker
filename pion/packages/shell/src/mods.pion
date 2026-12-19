@@ -34,38 +34,53 @@ fn filter_index(key : String) -> Int {
   0
 }
 
-fn ModsSearch(parent : view::View, s~ : model::Store, search~ : ui::Field) -> view::View {
-  <ui::Box
-    in={parent}
-    grow={1.0}
-    min_width={0.0}
-    ref_view={fn(v : view::View) {
-      let _ = lg::liquid_search_bar_node(
-        v,
-        search,
-        placeholder="搜索 Mod 名称、作者或目录",
-        label=fn() { "搜索 Mod" },
-        edited=fn(q : String) -> Unit { s.mods_query.set(q) },
-        on_clear=fn() -> Unit { s.mods_query.set("") },
-      )
-    }}
-  />
+fn ModsSearch(parent : view::View, s~ : model::Store, search~ : ui::Field, flex~ : Bool = true) -> view::View {
+  let _ = parent.box(fn(box : view::View) -> Unit {
+    if flex {
+      box.grow(1.0).basis(0.0).min_width(140.0)
+    } else {
+      box.grow(1.0).min_width(0.0)
+    }
+    let _ = lg::liquid_search_bar_node(
+      box,
+      search,
+      placeholder="搜索 Mod 名称、作者或目录",
+      label=fn() { "搜索 Mod" },
+      edited=fn(q : String) -> Unit { s.mods_query.set(q) },
+      on_clear=fn() -> Unit { s.mods_query.set("") },
+    )
+  })
   parent
 }
 
 fn ModsFilters(parent : view::View, root~ : view::View, s~ : model::Store) -> view::View {
-  <lg::Segmented
-    in={parent}
-    labels={["全部", "已启用", "已禁用", "有更新", "不兼容"]}
-    selected_by=>{filter_index(s.mods_filter.get())}
-    on_select={fn(i : Int) -> Unit { s.mods_filter.set(filter_keys[i]) }}
-  />
-  <InstallPicker in={parent} root={root} s={s} />
+  let _ = parent.box(fn(seg : view::View) -> Unit {
+    seg.shrink(0.0)
+    <lg::Segmented
+      in={seg}
+      labels={["全部", "已启用", "已禁用", "有更新", "不兼容"]}
+      selected_by=>{filter_index(s.mods_filter.get())}
+      on_select={fn(i : Int) -> Unit { s.mods_filter.set(filter_keys[i]) }}
+    />
+  })
+  let _ = parent.box(fn(inst : view::View) -> Unit {
+    inst.shrink(0.0)
+    <InstallPicker in={inst} root={root} s={s} />
+  })
   parent
 }
 
 pub fn mods_page(pg : view::View, root : view::View, s : model::Store, back : () -> Unit) -> Unit {
   let search = ui::Field::new()
+  let enabled_total = fn() -> Int {
+    let mut n = 0
+    for m in s.mods.get() {
+      if m.enabled {
+        n += 1
+      }
+    }
+    n
+  }
   <lg::PageShell
     in={pg}
     top_edge_blur={true}
@@ -80,19 +95,16 @@ pub fn mods_page(pg : view::View, root : view::View, s : model::Store, back : ()
     <ui::Col pad_x={24.0} gap={16.0}>
       <ui::Box
         ref_view={fn(bar : view::View) {
-          // Wide: search, filter and install share one row. Narrow: the search field gets its own row,
-          // or the filter's five segments squeeze it under its 36pt room.
           bar.show(fn() { !is_narrow(bar) }, at_once=true, fn(r : view::View) -> Unit {
             <ui::Row in={r} align={.Middle} gap={10.0}>
-              <ModsSearch s={s} search={search} />
+              <ModsSearch s={s} search={search} flex={true} />
               <ModsFilters root={root} s={s} />
             </ui::Row>
           })
           bar.show(fn() { is_narrow(bar) }, at_once=true, fn(c : view::View) -> Unit {
-            // 12pt, not 10: at 10 the search field's hit room overlaps the filter row's (ui_craft `apart`).
             <ui::Col in={c} gap={12.0}>
               <ui::Row align={.Middle}>
-                <ModsSearch s={s} search={search} />
+                <ModsSearch s={s} search={search} flex={false} />
               </ui::Row>
               <ui::Row align={.Middle} gap={10.0}>
                 <ModsFilters root={root} s={s} />
@@ -103,12 +115,12 @@ pub fn mods_page(pg : view::View, root : view::View, s : model::Store, back : ()
       />
       <lg::SurfaceSection
         header="已安装 Mod"
-        footer_by=>{"显示 \{s.mods_shown().length()} / 共 \{s.mods.get().length()} 个 · 禁用的 Mod 暂存在 .bunker/disabled"}
+        footer={fn() { "启用 \{enabled_total()} / 共 \{s.mods.get().length()} 个（当前显示 \{s.mods_shown().length()}） · 禁用的 Mod 暂存在 .bunker/disabled" }}
+        pad={0.0}
+        pad_y={4.0}
       >
         <ui::Box
           ref_view={fn(list : view::View) {
-            // Filtered once per change of the mods, the query or the filter, not once per row: each row's divider
-            // reads only which mod comes first (89 rows each filtering all 89 cost a page switch ~8k string scans).
             let shown = signals::computed_ref(fn(_ : Option[Array[model::ModItem]]) { s.mods_shown() })
             let first_id = signals::computed(fn(_ : Option[String]) {
               let a = shown.get()
@@ -159,40 +171,61 @@ fn open_mod_config(s : model::Store, m : model::ModItem) -> Unit {
   s.say("这个 Mod 没有可编辑的配置文件（JSON / JSONC / CFG）")
 }
 
+fn mod_meta_text(m : model::ModItem) -> String {
+  let parts : Array[String] = []
+  if m.version != "" {
+    parts.push("v\{m.version}")
+  }
+  if m.author != "" {
+    parts.push(m.author)
+  }
+  if m.side != "" {
+    parts.push(side_label(m.side))
+  }
+  if m.loc_ch > 0 {
+    parts.push("汉化 \{m.loc_ch}")
+  }
+  model::str_join(parts, " · ")
+}
+
 fn mod_row(parent : view::View, s : model::Store, m : signals::Signal[model::ModItem]) -> Unit {
   let confirm = signals::signal(false)
   let asking = signals::signal(false)
-  <SectionRow in={parent}>
+  <DualRow in={parent} pad_x_right={14.0} pad_y={12.0}>
     <lg::Toggle
       label_by=>{"启用 \{m.get().name}"}
       on_by=>{m.get().enabled}
       on_change={fn(on : Bool) -> Unit { s.set_mod_enabled(m.untracked().id, on) }}
     />
-    <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={4.0}>
+    <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={3.0}>
       <ui::Row align={.Middle} gap={8.0} wrap line_gap={4.0}>
-        <Label text_by=>{m.get().name} size={14.5} weight={600} />
-        <Label text_by=>{if m.get().version != "" { "v\{m.get().version}" } else { "" }} size={12.0} secondary />
-        <Label text_by=>{if m.get().author != "" { m.get().author } else { "" }} size={12.0} secondary />
-        <ui::Show when=>{m.get().side != ""} at_once>
-          <lg::Badge label_by=>{side_label(m.get().side)} tone={.Neutral} />
+        <Label
+          text_by=>{m.get().name}
+          size={14.5}
+          weight={600}
+          color_by=>{if m.get().enabled { ink() } else { ink2() }}
+        />
+        <ui::Show when=>{m.get().incompatible()} at_once>
+          <lg::Badge label="不兼容" tone={.Danger} dot />
         </ui::Show>
         <ui::Show when=>{m.get().update != ""} at_once>
           <lg::Badge label_by=>{"可升级 v\{m.get().update}"} tone={.Accent} dot />
         </ui::Show>
-        <ui::Show when=>{m.get().incompatible()} at_once>
-          <lg::Badge label="不兼容" tone={.Danger} dot />
-        </ui::Show>
-        <ui::Show when=>{m.get().loc_ch > 0} at_once>
-          <lg::Badge label_by=>{"汉化 \{m.get().loc_ch}"} tone={.Success} />
-        </ui::Show>
       </ui::Row>
+      <Label
+        text_by=>{mod_meta_text(m.get())}
+        size={12.0}
+        tabular
+        color_by=>{if m.get().enabled { ink2() } else { lg::surface().ink_tertiary }}
+        lines={1}
+      />
       <Label
         text_by=>{
           let cur = m.get()
           if cur.roots.length() > 0 { cur.roots[0] } else { cur.id }
         }
-        size={12.0}
-        secondary
+        size={11.5}
+        color_by=>{lg::surface().ink_tertiary}
         lines={1}
       />
     </ui::Col>
@@ -202,7 +235,7 @@ fn mod_row(parent : view::View, s : model::Store, m : signals::Signal[model::Mod
           fn() -> Int { if asking.get() { 2 } else if m.get().incompatible() { 1 } else { 0 } },
           at_once=true,
           fn(act : view::View, kind : Int) -> Unit {
-            let _ = act.row(view::Live::Is(true)).gap(view::Live::Is(6.0)).lines_up(view::Live::Is(Some(view::Along::Middle)))
+            act.row(true).gap(6.0).lines_up(view::Along::Middle)
             if kind == 2 {
               <lg::Button in={act} flat height={btn_h} pad_x={10.0} label="取消" on_press=>{asking.set(false)} />
               <lg::Button
@@ -274,7 +307,7 @@ fn mod_row(parent : view::View, s : model::Store, m : signals::Signal[model::Mod
         )
       }}
     />
-  </SectionRow>
+  </DualRow>
 }
 
 /// The top bar's install button and its popover (step 1 ↔ step 2 in place).
@@ -327,7 +360,7 @@ fn no_plan() -> model::Plan {
 }
 
 fn pick_archive(s : model::Store) -> Unit {
-  match hostapi::pick(.Files, false) {
+  match hostapi::pick(.Files, hold=false) {
     Some(pk) =>
       match pk.files() {
         Some(files) => if files.length() > 0 { s.plan_bytes(files[0].name, files[0].bytes) }
@@ -339,29 +372,35 @@ fn pick_archive(s : model::Store) -> Unit {
 
 pub fn install_popover_body(pop : view::View, s : model::Store) -> Unit {
   let url_field = ui::Field::new()
-  let _ = pop.gap(view::Live::Is(10.0))
+  pop.gap(10.0)
   pop.pick(fn() { s.install_step.get() }, at_once=true, fn(body : view::View, step : Int) -> Unit {
-    let _ = body.gap(view::Live::Is(14.0))
+    body.gap(14.0)
     if step == 1 {
-      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={4.0}>
+      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={8.0}>
         <Label text="安装新 Mod" size={15.0} weight={700} grow />
         <lg::Badge label="步骤 1 / 2" tone={.Accent} />
       </ui::Row>
-      let _ = lg::liquid_list_node(
-        body,
-        fn() {
-          [
-            lg::LiquidListRow::new(
-              title=if s.busy.get() == "planning" { "正在分析压缩包…" } else { "选择本地压缩包" },
-              subtitle=".zip / .7z，先出安装计划，确认后才写入",
-              chevron=true,
-              disabled=s.busy.get() == "planning",
-              on_press=fn() { pick_archive(s) },
-            ),
-          ]
-        },
-        flat=true,
-      )
+      <PopoverCard in={body}>
+        <ui::Box
+          ref_view={fn(wrap : view::View) {
+            let _ = lg::liquid_list_node(
+              wrap,
+              fn() {
+                [
+                  lg::LiquidListRow::new(
+                    title=if s.busy.get() == "planning" { "正在分析压缩包…" } else { "选择本地压缩包" },
+                    subtitle=".zip / .7z，先出安装计划，确认后才写入",
+                    chevron=true,
+                    disabled=s.busy.get() == "planning",
+                    on_press=fn() { pick_archive(s) },
+                  ),
+                ]
+              },
+              flat=true,
+            )
+          }}
+        />
+      </PopoverCard>
       let _ = lg::liquid_text_field_node(
         body,
         url_field,
@@ -372,7 +411,7 @@ pub fn install_popover_body(pop : view::View, s : model::Store) -> Unit {
         submitted=fn(t : String) -> Unit { s.plan_url(t) },
       )
       <ui::Row in={body} rigid align={.Middle} gap={8.0}>
-        <Label text="安装前会自动快照存档" size={12.0} secondary grow />
+        <Label text="安装前会自动快照存档" size={12.0} secondary grow pad_left={8.0} />
         <lg::Button
           flat
           prominent
@@ -390,32 +429,39 @@ pub fn install_popover_body(pop : view::View, s : model::Store) -> Unit {
           None => no_plan()
         }
       }
-      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={4.0}>
+      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={8.0}>
         <Label text_by=>{"\{plan().name} \{plan().version}"} size={15.0} weight={700} grow />
         <lg::Badge label="步骤 2 / 2" tone={.Accent} />
       </ui::Row>
-      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={4.0} wrap line_gap={4.0}>
+      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={8.0} wrap line_gap={4.0}>
         <Label text_by=>{plan().archive} size={12.5} secondary />
         <lg::Badge label_by=>{"适用 SPT \{plan().target}"} tone={.Success} />
         <ui::Show when=>{plan().adapted} at_once>
           <lg::Badge label="已按当前布局调整" tone={.Accent} />
         </ui::Show>
       </ui::Row>
-      let _ = lg::liquid_list_node(
-        body,
-        fn() {
-          let out : Array[lg::LiquidListRow] = []
-          for mp in plan().mappings {
-            out.push(lg::LiquidListRow::new(title=mp.to, subtitle="来自 \{mp.from}", value="\{mp.files} 个文件"))
-          }
-          out
-        },
-        header=fn() { "将写入" },
-        flat=true,
-      )
+      <Label text="将写入" size={12.0} weight={600} secondary pad_left={8.0} in={body} />
+      <PopoverCard in={body}>
+        <ui::Box
+          ref_view={fn(wrap : view::View) {
+            let _ = lg::liquid_list_node(
+              wrap,
+              fn() {
+                let out : Array[lg::LiquidListRow] = []
+                for mp in plan().mappings {
+                  out.push(lg::LiquidListRow::new(title=mp.to, subtitle="来自 \{mp.from}", value="\{mp.files} 个文件"))
+                }
+                out
+              },
+              flat=true,
+            )
+          }}
+        />
+      </PopoverCard>
       body.show(fn() { plan().conflicts.length() > 0 || plan().warnings.length() > 0 }, at_once=true, fn(w : view::View) -> Unit {
         <Label
           in={w}
+          pad_left={8.0}
           text_by=>{
             let p = plan()
             let lines : Array[String] = []

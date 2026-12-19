@@ -1,7 +1,7 @@
 #!/bin/sh
-# Fetches pinned official AFK-surf/invar (main 5c199d2) into pion/deps/invar.
+# Fetches pinned official AFK-surf/invar (main db6e9d2) into pion/deps/invar.
 set -e
-REV=5c199d210b20cda23e3d389789323b00f4052320
+REV=db6e9d251115b9d81af087a19acf1eb041044074
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 DIR="$ROOT/pion/deps/invar"
 REPO="${INVAR_REPO:-https://github.com/AFK-surf/invar.git}"
@@ -9,7 +9,7 @@ mkdir -p "$ROOT/pion/deps"
 if [ -L "$DIR" ] || [ ! -d "$DIR/.git" ]; then
   rm -rf "$DIR"
   git clone -q "$REPO" "$DIR"
-else
+elif [ "$(git -C "$DIR" rev-parse HEAD 2>/dev/null)" != "$REV" ]; then
   git -C "$DIR" fetch -q origin "$REV" || git -C "$DIR" fetch -q origin
 fi
 git -C "$DIR" checkout -q "$REV"

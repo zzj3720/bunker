@@ -1,5 +1,5 @@
-// The Play page: instance hero with the launch button (the one glass control in the page body), character,
-// compatibility, launch options, instance status, and the server console (a solid disclosure, monospaced log).
+// The Play page: instance hero with the launch button (the one glass control in the page body),
+// a 3-tile solid overview strip (character / mods / snapshots), launch settings, and the collapsible server console.
 
 import "headless"
 import "icons"
@@ -74,11 +74,12 @@ pub fn play_page(pg : view::View, root : view::View, s : model::Store, back : ()
     leading={fn(l : view::View) -> Unit { <PageTitle in={l} title="启动" on_back={back} /> }}
     trailing={fn(tr : view::View) -> Unit { <WindowPills in={tr} /> }}
   >
-    <ui::Col pad_x={24.0} gap={20.0}>
+    <ui::Col pad_x={24.0} gap={18.0}>
       <Hero root={root} s={s} />
       <ui::Show when=>{s.incompatible().length() > 0} at_once>
         <CompatAlert s={s} />
       </ui::Show>
+      <OverviewStrip s={s} />
       <SettingsSection root={root} s={s} />
       <Console s={s} />
       <ui::Spacer height={24.0} />
@@ -87,71 +88,229 @@ pub fn play_page(pg : view::View, root : view::View, s : model::Store, back : ()
 }
 
 fn Hero(parent : view::View, root~ : view::View, s~ : model::Store) -> view::View {
-  <ui::Row in={parent} align={.Middle} gap={12.0} pad_y={4.0}>
-    <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={6.0}>
-      <ui::Row align={.Middle} gap={10.0} wrap line_gap={6.0}>
-        <Label
-          text_by=>{
-            match s.current_inst() {
-              Some(i) => if i.name != "" { i.name } else { i.root }
-              None => "未选择 SPT 实例"
-            }
-          }
-          size={24.0}
-          weight={700}
-        />
-        <ui::Box
-          ref_view={fn(v : view::View) {
-            v.pick(fn() { s.server.get().state }, at_once=true, fn(slot : view::View, st : String) -> Unit {
-              <lg::Badge in={slot} label_by=>{server_label(s.server.get())} tone={server_tone(st)} dot />
-            })
-          }}
-        />
-        <ui::Box
-          ref_view={fn(v : view::View) {
-            v.pick(fn() { compat_state(s) }, at_once=true, fn(slot : view::View, st : Int) -> Unit {
-              if st == 2 {
-                <lg::Badge in={slot} label_by=>{"\{s.incompatible().length()} 个 Mod 不兼容"} tone={.Danger} dot />
-              } else if st == 1 {
-                <lg::Badge in={slot} label="Mod 需处理" tone={.Warning} dot />
-              } else {
-                <lg::Badge in={slot} label="Mod 全部兼容" tone={.Success} dot />
-              }
-            })
-          }}
-        />
+  parent.box(fn(box : view::View) -> Unit {
+    box.show(fn() { !is_narrow(box) }, at_once=true, fn(r : view::View) -> Unit {
+      <ui::Row in={r} align={.Middle} gap={14.0} pad_y={4.0}>
+        <HeroInfo s={s} grow={true} />
+        <HeroActions root={root} s={s} />
       </ui::Row>
+    })
+    box.show(fn() { is_narrow(box) }, at_once=true, fn(c : view::View) -> Unit {
+      <ui::Col in={c} gap={12.0} pad_y={4.0}>
+        <HeroInfo s={s} grow={false} />
+        <HeroActions root={root} s={s} />
+      </ui::Col>
+    })
+  })
+}
+
+fn HeroInfo(parent : view::View, s~ : model::Store, grow~ : Bool) -> view::View {
+  let col = parent.box(fn(c : view::View) -> Unit {
+    c.gap(6.0)
+    if grow {
+      c.grow(1.0).basis(0.0).min_width(0.0)
+    }
+    <ui::Row in={c} align={.Middle} gap={10.0} wrap line_gap={6.0}>
       <Label
         text_by=>{
           match s.current_inst() {
-            Some(i) => "EFT \{i.eft_version} · \{i.root}"
-            None => "在左侧实例菜单里导入你的 SPT 目录"
+            Some(i) => if i.name != "" { i.name } else { i.root }
+            None => "未选择 SPT 实例"
           }
         }
-        size={13.0}
-        secondary
-        wrap
+        size={24.0}
+        weight={700}
       />
-    </ui::Col>
-    <ui::Box
-      ref_view={fn(v : view::View) {
-        v.pick(
-          fn() { s.server.get().state == "ready" || s.server.get().state == "starting" },
-          at_once=true,
-          fn(slot : view::View, running : Bool) -> Unit {
-            let _ = slot.row(view::Live::Is(true)).gap(view::Live::Is(8.0))
-            if running {
-              <lg::Button in={slot} flat height={btn_h} pad_x={12.0} label="重启服务端" on_press=>{s.restart_server()} />
-              <lg::Button in={slot} flat height={btn_h} pad_x={12.0} label="停止" on_press=>{s.stop_server()} />
+      <ui::Box
+        ref_view={fn(v : view::View) {
+          v.pick(fn() { s.server.get().state }, at_once=true, fn(slot : view::View, st : String) -> Unit {
+            <lg::Badge in={slot} label_by=>{server_label(s.server.get())} tone={server_tone(st)} dot />
+          })
+        }}
+      />
+      <ui::Box
+        ref_view={fn(v : view::View) {
+          v.pick(fn() { compat_state(s) }, at_once=true, fn(slot : view::View, st : Int) -> Unit {
+            if st == 2 {
+              <lg::Badge in={slot} label_by=>{"\{s.incompatible().length()} 个 Mod 不兼容"} tone={.Danger} dot />
+            } else if st == 1 {
+              <lg::Badge in={slot} label="Mod 需处理" tone={.Warning} dot />
             } else {
-              <lg::Button in={slot} flat height={btn_h} pad_x={12.0} label="仅启服务端" on_press=>{s.start_server()} />
+              <lg::Badge in={slot} label="Mod 全部兼容" tone={.Success} dot />
             }
-          },
-        )
-      }}
+          })
+        }}
+      />
+    </ui::Row>
+    <Label
+      in={c}
+      text_by=>{
+        match s.current_inst() {
+          Some(i) => "EFT \{i.eft_version} · \{i.root}"
+          None => "在左侧实例菜单里导入你的 SPT 目录"
+        }
+      }
+      size={12.5}
+      tabular
+      secondary
+      wrap
     />
-    <LaunchButton root={root} s={s} />
-  </ui::Row>
+  })
+  col
+}
+
+fn HeroActions(parent : view::View, root~ : view::View, s~ : model::Store) -> view::View {
+  parent.box(fn(row : view::View) -> Unit {
+    row.row(true).lines_up(view::Along::Middle).gap(8.0).shrink(0.0)
+    let _ = row.box(fn(v : view::View) -> Unit {
+      v.pick(
+        fn() { s.server.get().state == "ready" || s.server.get().state == "starting" },
+        at_once=true,
+        fn(slot : view::View, running : Bool) -> Unit {
+          slot.row(true).gap(8.0)
+          if running {
+            <lg::Button in={slot} flat height={btn_h} pad_x={12.0} label="重启服务端" on_press=>{s.restart_server()} />
+            <lg::Button in={slot} flat height={btn_h} pad_x={12.0} label="停止" on_press=>{s.stop_server()} />
+          } else {
+            <lg::Button in={slot} flat height={btn_h} pad_x={12.0} label="仅启服务端" on_press=>{s.start_server()} />
+          }
+        },
+      )
+    })
+    <LaunchButton in={row} root={root} s={s} />
+  })
+}
+
+fn OverviewTile(
+  parent : view::View,
+  icon~ : String,
+  kicker~ : String,
+  value_by~ : () -> String,
+  detail_by~ : () -> String,
+  detail_color~ : () -> Int64 = ink2,
+  grow_tile~ : Bool = true,
+  on_press~ : () -> Unit,
+) -> view::View {
+  headless::button(
+    parent,
+    fn() { kicker },
+    fn(_e) -> Unit { on_press() },
+    fn(tile : view::View, btn : headless::Button) -> Unit {
+      if grow_tile {
+        tile.grow(1.0).basis(0.0).min_width(0.0)
+      }
+      tile
+        .radius(20.0)
+        .ground(fn() {
+          if btn.hovered() {
+            lg::surface().card_secondary
+          } else {
+            lg::surface().card
+          }
+        })
+        .edge(fn() { (lg::hairline_w, lg::surface().separator) })
+        .padding((18.0, 14.0, 18.0, 14.0))
+        .gap(6.0)
+      <ui::Row in={tile} align={.Middle} gap={6.0}>
+        <icons::Icon name={icon} size={14.0} color_by=>{ink2()} />
+        <Label text={kicker} size={12.0} weight={500} secondary grow />
+        <icons::Icon name="chevron-right" size={13.0} color_by=>{lg::surface().ink_tertiary} />
+      </ui::Row>
+      <Label in={tile} text_by={value_by} size={19.0} weight={700} tabular lines={1} />
+      <Label in={tile} text_by={detail_by} size={12.0} tabular color_by={detail_color} lines={1} />
+    },
+  )
+}
+
+fn OverviewStrip(parent : view::View, s~ : model::Store) -> view::View {
+  let enabled_count = fn() -> Int {
+    let mut n = 0
+    for m in s.mods.get() {
+      if m.enabled {
+        n += 1
+      }
+    }
+    n
+  }
+  let updates_count = fn() -> Int {
+    let mut n = 0
+    for m in s.mods.get() {
+      if m.update != "" {
+        n += 1
+      }
+    }
+    n
+  }
+  let draw_tiles = fn(host : view::View, is_row : Bool) -> Unit {
+    <OverviewTile
+      in={host}
+      icon="user"
+      kicker="出战角色"
+      grow_tile={is_row}
+      value_by=>{
+        match s.current_character() {
+          Some(c) => c.shown()
+          None => "未检测到"
+        }
+      }
+      detail_by=>{
+        match s.current_character() {
+          Some(c) => "\{c.side} Lv.\{c.level} · \{model::roubles_text(c.roubles)}"
+          None => "启动服务端后自动创建"
+        }
+      }
+      on_press=>{s.role_open.set(true)}
+    />
+    <OverviewTile
+      in={host}
+      icon="layers"
+      kicker="Mod 状态"
+      grow_tile={is_row}
+      value_by=>{"\{enabled_count()} / \{s.mods.get().length()} 已启用"}
+      detail_by=>{
+        let bad = s.incompatible().length()
+        let up = updates_count()
+        if bad > 0 {
+          "\{bad} 个不兼容，点击处理"
+        } else if up > 0 {
+          "\{up} 个可升级"
+        } else {
+          "全部兼容"
+        }
+      }
+      detail_color={fn() {
+        let bad = s.incompatible().length()
+        if bad > 0 {
+          lg::surface().danger
+        } else if updates_count() > 0 {
+          lg::surface().accent
+        } else {
+          ink2()
+        }
+      }}
+      on_press=>{s.page.set(.Mods)}
+    />
+    <OverviewTile
+      in={host}
+      icon="archive"
+      kicker="存档快照"
+      grow_tile={is_row}
+      value_by=>{"\{s.snapshots.get().length()} 份备份"}
+      detail_by=>{
+        let list = s.snapshots.get()
+        if list.length() > 0 {
+          "最近：\{model::moment_text(list[0].created_at, s.tz_offset_min)}"
+        } else {
+          "点击创建首个备份"
+        }
+      }
+      on_press=>{s.page.set(.Snapshots)}
+    />
+  }
+  parent.box(fn(box : view::View) -> Unit {
+    box.row(true).gap(12.0)
+    draw_tiles(box, true)
+  })
 }
 
 /// The launch button (prominent glass) and its compatibility gate popover (step 1 ↔ step 2 in place).
@@ -190,7 +349,7 @@ fn LaunchButton(parent : view::View, root~ : view::View, s~ : model::Store) -> v
     fn() { "启动前兼容检查" },
     fn(pop : view::View) -> Unit { gate_popover_body(pop, s) },
     placement=.BelowEnd,
-    width=420.0,
+    width=500.0,
     radius=pop_r,
     pad=pop_pad,
   )
@@ -231,11 +390,12 @@ fn compat_state(s : model::Store) -> Int {
 fn CompatAlert(parent : view::View, s~ : model::Store) -> view::View {
   let step = signals::signal(1)
   parent.box(fn(strip : view::View) -> Unit {
-    let _ = strip
-      .radius(view::Live::Is(14.0))
-      .ground(view::Live::By(fn() { lg::surface().danger_bg }))
-      .padding(view::Live::Is((16.0, 14.0, 16.0, 14.0)))
-      .gap(view::Live::Is(6.0))
+    strip
+      .radius(20.0)
+      .ground(fn() { lg::surface().danger_bg })
+      .edge(fn() { (lg::hairline_w, lg::alpha(lg::surface().danger, 0.25)) })
+      .padding((16.0, 12.0, 16.0, 12.0))
+      .gap(6.0)
     <ui::Row in={strip} align={.Middle} gap={10.0}>
       <icons::Icon name="alert-triangle" size={18.0} color_by=>{lg::surface().danger} />
       <Label
@@ -247,7 +407,7 @@ fn CompatAlert(parent : view::View, s~ : model::Store) -> view::View {
       <ui::Box
         ref_view={fn(v : view::View) {
           v.pick(fn() { step.get() }, at_once=true, fn(act : view::View, st : Int) -> Unit {
-            let _ = act.row(view::Live::Is(true)).gap(view::Live::Is(8.0)).lines_up(view::Live::Is(Some(view::Along::Middle)))
+            act.row(true).gap(8.0).lines_up(view::Along::Middle)
             if st == 1 {
               <lg::Button in={act} flat height={btn_h} pad_x={12.0} label="安全禁用" on_press=>{safe_disable(s, fn() { step.set(2) })} />
               act.show(
@@ -329,23 +489,11 @@ fn CompatAlert(parent : view::View, s~ : model::Store) -> view::View {
   })
 }
 
-fn ToggleRow(parent : view::View, title~ : String, caption~ : String, on_by~ : () -> Bool, on_change~ : (Bool) -> Unit) -> view::View {
-  <SectionRow in={parent}>
-    <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={2.0}>
-      <Label text={title} size={14.0} weight={500} />
-      <Label text={caption} size={12.0} secondary wrap />
-    </ui::Col>
-    <ui::Box shrink={0.0}>
-      <lg::Toggle label={title} on_by={on_by} on_change={on_change} />
-    </ui::Box>
-  </SectionRow>
-}
-
-/// One grouped list for everything set before a launch: who plays, and the two launch options.
+/// One grouped list aligned with `lg::SurfaceSection`'s dual-track geometry (`20pt` content track / `12pt` control track).
 fn SettingsSection(parent : view::View, root~ : view::View, s~ : model::Store) -> view::View {
-  <lg::SurfaceSection in={parent} header="启动设置">
-    <SectionRow>
-      <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={2.0}>
+  <lg::SurfaceSection in={parent} header="启动设置" pad={0.0} pad_y={4.0}>
+    <DualRow pad_x_right={12.0} pad_y={12.0} min_h={56.0}>
+      <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={3.0}>
         <Label
           text_by=>{
             match s.current_character() {
@@ -355,7 +503,6 @@ fn SettingsSection(parent : view::View, root~ : view::View, s~ : model::Store) -
           }
           size={14.0}
           weight={500}
-          lines={1}
         />
         <Label
           text_by=>{
@@ -365,25 +512,28 @@ fn SettingsSection(parent : view::View, root~ : view::View, s~ : model::Store) -
             }
           }
           size={12.0}
+          tabular
           secondary
         />
       </ui::Col>
       <RolePicker root={root} s={s} />
-    </SectionRow>
-    <Divider />
-    <ToggleRow
-      title="启动前清理缓存"
-      caption="避免旧着色器与本地缓存冲突"
-      on_by=>{s.clean_cache.get()}
-      on_change={fn(on : Bool) -> Unit { s.set_setting("clean_cache", on) }}
-    />
-    <Divider />
-    <ToggleRow
-      title="启动后最小化"
-      caption="减少后台资源占用"
-      on_by=>{s.minimize.get()}
-      on_change={fn(on : Bool) -> Unit { s.set_setting("minimize", on) }}
-    />
+    </DualRow>
+    <Divider inset={20.0} />
+    <DualRow pad_x_right={12.0} pad_y={12.0} min_h={56.0}>
+      <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={3.0}>
+        <Label text="启动前清理缓存" size={14.0} weight={500} />
+        <Label text="避免旧着色器与本地缓存冲突" size={12.0} secondary />
+      </ui::Col>
+      <lg::Toggle label="启动前清理缓存" on_by=>{s.clean_cache.get()} on_change={fn(on : Bool) -> Unit { s.set_setting("clean_cache", on) }} />
+    </DualRow>
+    <Divider inset={20.0} />
+    <DualRow pad_x_right={12.0} pad_y={12.0} min_h={56.0}>
+      <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={3.0}>
+        <Label text="启动后最小化" size={14.0} weight={500} />
+        <Label text="减少后台资源占用" size={12.0} secondary />
+      </ui::Col>
+      <lg::Toggle label="启动后最小化" on_by=>{s.minimize.get()} on_change={fn(on : Bool) -> Unit { s.set_setting("minimize", on) }} />
+    </DualRow>
   </lg::SurfaceSection>
 }
 
@@ -404,27 +554,35 @@ fn Console(parent : view::View, s~ : model::Store) -> view::View {
     title="服务端控制台"
     subtitle_by=>{
       let w = s.server.get().warns
+      let e = s.server.get().errors
       let n = s.log.get().length()
-      if w > 0 { "\{n} 行日志 · \{w} 条警告" } else { "\{n} 行日志" }
+      if e > 0 {
+        "\{n} 行日志 · \{e} 个错误 · \{w} 条警告"
+      } else if w > 0 {
+        "\{n} 行日志 · \{w} 条警告"
+      } else {
+        "\{n} 行日志"
+      }
     }
     open_by=>{s.console_open.get()}
     on_toggle={fn(v : Bool) -> Unit { s.console_open.set(v) }}
   >
     <ui::Col gap={8.0}>
-      <ui::Row align={.Middle} gap={8.0}>
-        <Label text_by=>{s.server.get().message} size={12.5} secondary lines={1} grow />
+      <ui::Row align={.Middle} gap={8.0} pad_x={4.0}>
+        <icons::Icon name="terminal" size={14.0} color_by=>{ink2()} />
+        <Label text_by=>{s.server.get().message} size={12.0} secondary lines={1} grow />
         <lg::Button flat height={28.0} pad_x={10.0} label="清空" on_press=>{s.log.set([])} disabled_by=>{s.log.get().length() == 0} />
       </ui::Row>
       <ui::Box
-        ref_view={fn(box : view::View) {
-          let _ = box
-            .height(view::Live::Is(Some(200.0)))
-            .radius(view::Live::Is(lg::concentric(22.0, 18.0)))
-            .ground(view::Live::By(fn() { lg::surface().code_bg }))
-            .edge(view::Live::By(fn() { (lg::hairline_w, lg::surface().separator) }))
-            .clips(view::Live::Is(true))
+        ref_view={fn(box : view::View) -> Unit {
+          box
+            .height(148.0)
+            .radius(12.0)
+            .ground(fn() { lg::surface().code_bg })
+            .edge(fn() { (lg::hairline_w, lg::surface().separator) })
+            .clips(true)
           let _ = ui::scroll_box(box, fn(sc : view::View) -> Unit {
-            let _ = sc.padding(view::Live::Is((12.0, 10.0, 12.0, 10.0))).gap(view::Live::Is(4.0))
+            sc.padding((12.0, 10.0, 12.0, 10.0)).gap(4.0)
             sc.show(fn() { s.log.get().length() == 0 }, at_once=true, fn(empty : view::View) -> Unit {
               <Label in={empty} text="等待服务端输出…" size={12.5} secondary />
             })
@@ -433,18 +591,18 @@ fn Console(parent : view::View, s~ : model::Store) -> view::View {
               fn(l : model::LogLine) -> Int { l.n },
               fn(slot : view::View, line : signals::Signal[model::LogLine]) -> Unit {
                 let _ = slot.box(fn(w : view::View) -> Unit {
-                  let _ = w
+                  w
                     .words_runs(
-                      view::Live::By(fn() {
+                      fn() {
                         let l = line.get()
                         [
                           text::Run::{ ..text::plain("\{l.t}  "), mono: true, color: lg::surface().ink_secondary },
                           text::Run::{ ..text::plain(l.text), mono: true, color: log_ink(l.level) },
                         ]
-                      }),
+                      },
                       look=lg::words_at(12.0, wrap=true),
                     )
-                    .ink(view::Live::By(ink))
+                    .ink(ink)
                 })
               },
             )
@@ -456,62 +614,75 @@ fn Console(parent : view::View, s~ : model::Store) -> view::View {
 }
 
 pub fn role_popover_body(pop : view::View, s : model::Store) -> Unit {
-  let _ = pop.gap(view::Live::Is(10.0))
-  <ui::Row in={pop} rigid align={.Middle} gap={8.0} pad_x={4.0}>
+  pop.gap(10.0)
+  <ui::Row in={pop} rigid align={.Middle} gap={8.0} pad_x={8.0}>
     <Label text="选择出战角色" size={15.0} weight={700} grow />
     <lg::Badge label_by=>{"\{s.characters.get().length()} 个存档"} tone={.Neutral} />
   </ui::Row>
-  let _ = lg::liquid_list_node(
-    pop,
-    fn() {
-      let cur = s.character.get()
-      let out : Array[lg::LiquidListRow] = []
-      for c in s.characters.get() {
-        let name = c.username
-        out.push(lg::LiquidListRow::new(
-          title=c.shown(),
-          subtitle="\{c.edition} · \{model::roubles_text(c.roubles)}",
-          value="\{c.side} Lv.\{c.level}",
-          active=c.username == cur,
-          on_press=fn() {
-            s.character.set(name)
-            s.role_open.set(false)
+  <PopoverCard in={pop}>
+    <ui::Box
+      ref_view={fn(wrap : view::View) {
+        let _ = lg::liquid_list_node(
+          wrap,
+          fn() {
+            let cur = s.character.get()
+            let out : Array[lg::LiquidListRow] = []
+            for c in s.characters.get() {
+              let name = c.username
+              out.push(lg::LiquidListRow::new(
+                title=c.shown(),
+                subtitle="\{c.edition} · \{model::roubles_text(c.roubles)}",
+                value="\{c.side} Lv.\{c.level}",
+                active=c.username == cur,
+                on_press=fn() {
+                  s.character.set(name)
+                  s.role_open.set(false)
+                },
+              ))
+            }
+            out
           },
-        ))
-      }
-      out
-    },
-    flat=true,
-  )
+          flat=true,
+        )
+      }}
+    />
+  </PopoverCard>
   <ui::Row in={pop} rigid align={.Middle} gap={8.0}>
-    <Label text="启动游戏时以所选角色登录" size={12.0} secondary grow />
+    <Label text="启动游戏时以所选角色登录" size={12.0} secondary grow pad_left={8.0} />
     <lg::Button flat height={btn_h} pad_x={14.0} label="完成" on_press=>{s.role_open.set(false)} />
   </ui::Row>
 }
 
 pub fn gate_popover_body(pop : view::View, s : model::Store) -> Unit {
-  let _ = pop.gap(view::Live::Is(10.0))
+  pop.gap(10.0)
   pop.pick(fn() { s.gate_step.get() }, at_once=true, fn(body : view::View, step : Int) -> Unit {
-    let _ = body.gap(view::Live::Is(10.0))
+    body.gap(10.0)
     if step == 1 {
-      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={4.0}>
+      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={8.0}>
         <Label text="启动前发现不兼容的 Mod" size={15.0} weight={700} grow />
         <lg::Badge label_by=>{"SPT \{spt_of(s)}"} tone={.Danger} />
       </ui::Row>
-      let _ = lg::liquid_list_node(
-        body,
-        fn() {
-          let v = spt_of(s)
-          let out : Array[lg::LiquidListRow] = []
-          for m in s.incompatible() {
-            out.push(lg::LiquidListRow::new(title=m.name, subtitle=bad_words(m, v), value=if m.fix_url != "" { "可更新" } else { "" }))
-          }
-          out
-        },
-        flat=true,
-      )
-      <Label in={body} text="继续启动可能在加载时报错或闪退。" size={12.5} secondary wrap />
+      <PopoverCard in={body}>
+        <ui::Box
+          ref_view={fn(wrap : view::View) {
+            let _ = lg::liquid_list_node(
+              wrap,
+              fn() {
+                let v = spt_of(s)
+                let out : Array[lg::LiquidListRow] = []
+                for m in s.incompatible() {
+                  out.push(lg::LiquidListRow::new(title=m.name, subtitle=bad_words(m, v), value=if m.fix_url != "" { "可更新" } else { "" }))
+                }
+                out
+              },
+              flat=true,
+            )
+          }}
+        />
+      </PopoverCard>
+      <Label in={body} text="继续启动可能在加载时报错或闪退。" size={12.5} secondary wrap pad_left={8.0} />
       <ui::Row in={body} rigid align={.Middle} gap={8.0}>
+        <lg::Button flat height={btn_h} pad_x={12.0} label="取消" on_press=>{s.gate_open.set(false)} />
         <lg::Button flat height={btn_h} pad_x={12.0} label="仍然启动" on_press=>{s.launch_past_gate()} />
         <ui::Spacer />
         <lg::Button flat height={btn_h} pad_x={12.0} label="安全禁用" on_press=>{safe_disable(s, fn() { s.gate_step.set(2) })} />
@@ -541,24 +712,30 @@ pub fn gate_popover_body(pop : view::View, s : model::Store) -> Unit {
         />
       </ui::Row>
     } else {
-      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={4.0}>
+      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={8.0}>
         <Label text="还有 Mod 依赖它们" size={15.0} weight={700} grow />
         <lg::Badge label="步骤 2 / 2" tone={.Warning} />
       </ui::Row>
-      let _ = lg::liquid_list_node(
-        body,
-        fn() {
-          let out : Array[lg::LiquidListRow] = []
-          for m in s.incompatible() {
-            if m.required_by.length() > 0 {
-              out.push(lg::LiquidListRow::new(title=m.name, subtitle="被 \{m.needed_by()} 依赖"))
-            }
-          }
-          out
-        },
-        flat=true,
-      )
-      <Label in={body} text="只禁用不兼容的 Mod，依赖它的 Mod 加载时可能报错；连同依赖会一起移到 .bunker/disabled。" size={12.5} secondary wrap />
+      <PopoverCard in={body}>
+        <ui::Box
+          ref_view={fn(wrap : view::View) {
+            let _ = lg::liquid_list_node(
+              wrap,
+              fn() {
+                let out : Array[lg::LiquidListRow] = []
+                for m in s.incompatible() {
+                  if m.required_by.length() > 0 {
+                    out.push(lg::LiquidListRow::new(title=m.name, subtitle="被 \{m.needed_by()} 依赖"))
+                  }
+                }
+                out
+              },
+              flat=true,
+            )
+          }}
+        />
+      </PopoverCard>
+      <Label in={body} text="只禁用不兼容的 Mod，依赖它的 Mod 加载时可能报错；连同依赖会一起移到 .bunker/disabled。" size={12.5} secondary wrap pad_left={8.0} />
       <ui::Row in={body} rigid align={.Middle} gap={8.0}>
         <lg::Button flat height={btn_h} pad_x={12.0} label="返回" on_press=>{s.gate_step.set(1)} />
         <ui::Spacer />

@@ -231,17 +231,20 @@ pub fn Inst::from_json(j : hostapi::JsonValue) -> Inst {
   }
 }
 
+#derive(Eq)
 pub struct BadDll {
   pub path : String
   pub shown : String
   pub built_for : String
 }
 
+#derive(Eq)
 pub struct ModRef {
   pub id : String
   pub name : String
 }
 
+#derive(Eq)
 pub struct ModItem {
   pub id : String
   pub name : String
@@ -396,6 +399,7 @@ pub fn ModItem::from_json(j : hostapi::JsonValue) -> ModItem {
   }
 }
 
+#derive(Eq)
 pub struct Snap {
   pub id : String
   pub note : String
@@ -450,6 +454,7 @@ pub fn Character::shown(self : Character) -> String {
   }
 }
 
+#derive(Eq)
 pub struct ServerStatus {
   pub state : String
   pub pid : Int
@@ -485,6 +490,7 @@ pub let server_unknown : ServerStatus = ServerStatus::{
   message: "",
 }
 
+#derive(Eq)
 pub struct LogLine {
   pub n : Int
   pub t : String
@@ -501,6 +507,7 @@ pub fn LogLine::from_json(j : hostapi::JsonValue) -> LogLine {
   }
 }
 
+#derive(Eq)
 pub struct ConfigFile {
   pub path : String
   pub kind : String
@@ -653,83 +660,4 @@ pub fn dependents_of(list : Array[ModItem]) -> Array[ModRef] {
     }
   }
   out
-}
-
-// ---- signals::Eq implementations ----
-
-impl signals::Eq for Page {
-  fn eq(self : Page, other : Page) -> Bool {
-    page_index(self) == page_index(other)
-  }
-}
-
-impl signals::Eq for Inst {
-  fn eq(self : Inst, other : Inst) -> Bool {
-    self.root == other.root && self.name == other.name && self.spt_version == other.spt_version && self.valid == other.valid
-  }
-}
-
-impl signals::Eq for ModItem {
-  fn eq(self : ModItem, other : ModItem) -> Bool {
-    self.id == other.id &&
-    self.name == other.name &&
-    self.version == other.version &&
-    self.enabled == other.enabled &&
-    self.update == other.update &&
-    self.dll_status == other.dll_status &&
-    self.compat == other.compat
-  }
-}
-
-impl signals::Eq for Snap {
-  fn eq(self : Snap, other : Snap) -> Bool {
-    self.id == other.id && self.note == other.note && self.files == other.files
-  }
-}
-
-impl signals::Eq for Character {
-  fn eq(self : Character, other : Character) -> Bool {
-    self.username == other.username && self.nickname == other.nickname && self.level == other.level && self.roubles == other.roubles
-  }
-}
-
-impl signals::Eq for ServerStatus {
-  fn eq(self : ServerStatus, other : ServerStatus) -> Bool {
-    self.state == other.state &&
-    self.pid == other.pid &&
-    self.port == other.port &&
-    self.warns == other.warns &&
-    self.errors == other.errors &&
-    self.message == other.message
-  }
-}
-
-impl signals::Eq for LogLine {
-  fn eq(self : LogLine, other : LogLine) -> Bool {
-    self.n == other.n && self.level == other.level && self.text == other.text
-  }
-}
-
-impl signals::Eq for ConfigFile {
-  fn eq(self : ConfigFile, other : ConfigFile) -> Bool {
-    self.path == other.path && self.bytes == other.bytes
-  }
-}
-
-impl signals::Eq for PlanMapping {
-  fn eq(self : PlanMapping, other : PlanMapping) -> Bool {
-    self.from == other.from && self.to == other.to && self.files == other.files
-  }
-}
-
-impl signals::Eq for Plan {
-  fn eq(self : Plan, other : Plan) -> Bool {
-    self.id == other.id && self.archive == other.archive && self.files == other.files
-  }
-}
-
-impl signals::Eq for Toast {
-  fn eq(self : Toast, other : Toast) -> Bool {
-    self.text == other.text && self.bad == other.bad
-  }
 }

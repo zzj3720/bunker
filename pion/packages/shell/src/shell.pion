@@ -1,7 +1,7 @@
-// Bunker's window on invar `lg` (AFK-surf/invar main 368ff1b), Apple's two layers:
+// Bunker's window on invar `lg` (Apple's two layers):
 // - Content Layer: `<lg::SplitShell>` (solid `surface().sidebar` + 0.5pt hairline; sidebar or page below 760pt),
 //   each page a `<lg::PageShell>` (one full-height `ui::scroll_box` gliding under the floating top bar), solid
-//   `SurfaceCard` / `SurfaceSection` / `liquid_list_node(glass=false)` content, flat controls inside.
+//   `SurfaceCard` / `SurfaceSection` / `liquid_list_node(flat=true)` content, flat controls inside.
 // - Glass only floats: the top bar's pills, search / filter bars, the launch button, popovers and the toast.
 // Every popover is an `lg::liquid_popover_node` mounted on `root`; a popover's second step replaces its first in
 // place (never a second popover over it).
@@ -32,13 +32,12 @@ pub fn bunker_app(root : view::View, s : model::Store) -> Unit {
   <lg::SplitShell
     in={root}
     sidebar_width={248.0}
-    show_detail_by=>{show_detail.get()}
+    show_detail={fn() { show_detail.get() }}
     sidebar={fn(sb : view::View) -> Unit { sidebar(sb, root, s, show_detail) }}
     detail={fn(dt : view::View) -> Unit {
-      // `keeps`: a page left is parked, not torn down, so coming back to Mod (89 rows) or 配置文件 (113) is not a fresh
-      // mount (measured on Windows: ~72 ms of layout and ~44 ms of encode each time it was made again).
+      // `keeps`: a page left is parked, not torn down, so coming back to Mod or 配置文件 is not a fresh mount.
       dt.pick(fn() { model::page_index(s.page.get()) }, at_once=true, keeps=true, fn(pg : view::View, idx : Int) -> Unit {
-        let _ = pg.fill()
+        pg.fill()
         if idx == 1 {
           mods_page(pg, root, s, back)
         } else if idx == 2 {
@@ -52,12 +51,12 @@ pub fn bunker_app(root : view::View, s : model::Store) -> Unit {
     }}
   />
   let _ = root.box(fn(layer : view::View) -> Unit {
-    let _ = layer
-      .over(view::Live::Is(true))
-      .points(view::Live::Is(false))
-      .lines_up(view::Live::Is(Some(view::Along::Middle)))
-      .lies_along(view::Live::Is(view::Lies::End))
-      .padding(view::Live::Is((0.0, 0.0, 0.0, 22.0)))
+    layer
+      .over(true)
+      .points(false)
+      .lines_up(view::Along::Middle)
+      .lies_along(view::Lies::End)
+      .padding((0.0, 0.0, 0.0, 22.0))
     <lg::Toast
       in={layer}
       visible_by=>{s.toast.get().is_some()}
@@ -78,20 +77,22 @@ fn sidebar(sb : view::View, root : view::View, s : model::Store, show_detail : s
     s.page.set(p)
     show_detail.set(true)
   }
-  <ui::Col in={sb} fill pad_x={14.0} pad_y={10.0} gap={14.0}>
-    <ui::Row moves_window rigid height={44.0} align={.Middle} gap={8.0} pad_x={6.0}>
-      <icons::Icon name="shield" size={20.0} color_by=>{accent()} />
-      <Label text="Bunker" size={17.0} weight={700} grow />
-      <Label text="SPT 启动器" size={12.0} secondary />
+  <ui::Col in={sb} fill pad_x={14.0} pad_y={12.0} gap={14.0}>
+    <ui::Row moves_window rigid height={44.0} align={.Middle} gap={10.0} pad_x={4.0}>
+      <BunkerMark size={28.0} />
+      <ui::Col gap={1.0} grow={1.0} min_width={0.0}>
+        <Label text="Bunker" size={16.0} weight={700} lines={1} />
+        <Label text="SPT 启动器" size={11.5} secondary lines={1} />
+      </ui::Col>
     </ui::Row>
     <InstancePicker root={root} s={s} />
     <NavList s={s} go={go} />
     <ui::Spacer />
     <ui::Row rigid align={.Middle} gap={8.0} pad_x={6.0}>
       <ui::Box
-        width={8.0}
-        height={8.0}
-        radius={4.0}
+        width={7.0}
+        height={7.0}
+        radius={3.5}
         shrink={0.0}
         bg_by=>{
           let st = s.server.get().state
@@ -119,7 +120,8 @@ fn sidebar(sb : view::View, root : view::View, s : model::Store, show_detail : s
             "服务端未运行"
           }
         }
-        size={12.5}
+        size={12.0}
+        tabular
         secondary
         grow
       />
@@ -148,13 +150,13 @@ fn sidebar(sb : view::View, root : view::View, s : model::Store, show_detail : s
 fn NavList(parent : view::View, s~ : model::Store, go~ : (model::Page) -> Unit) -> view::View {
   let count = fn(n : Int) -> String { if n > 0 { "\{n}" } else { "" } }
   let at = fn(p : model::Page) -> Bool { model::page_index(s.page.get()) == model::page_index(p) }
+  // Unified neutral icons when inactive, system accent when active (macOS Tahoe HIG sidebar craft).
   <ui::Col in={parent} gap={2.0}>
-    <PlainRow title_by=>{"启动"} icon="play" icon_color=>{lg::surface().accent} active_by=>{at(.Play)} on_press=>{go(.Play)} />
+    <PlainRow title_by=>{"启动"} icon="play" active_by=>{at(.Play)} on_press=>{go(.Play)} />
     <PlainRow
       title_by=>{"Mod"}
       value_by=>{count(s.mods.get().length())}
       icon="layers"
-      icon_color=>{0x5856D6FFL}
       active_by=>{at(.Mods)}
       on_press=>{go(.Mods)}
     />
@@ -162,7 +164,6 @@ fn NavList(parent : view::View, s~ : model::Store, go~ : (model::Page) -> Unit) 
       title_by=>{"存档快照"}
       value_by=>{count(s.snapshots.get().length())}
       icon="archive"
-      icon_color=>{lg::surface().positive}
       active_by=>{at(.Snapshots)}
       on_press=>{go(.Snapshots)}
     />
@@ -170,7 +171,6 @@ fn NavList(parent : view::View, s~ : model::Store, go~ : (model::Page) -> Unit) 
       title_by=>{"配置文件"}
       value_by=>{count(s.configs.get().length())}
       icon="file-text"
-      icon_color=>{lg::surface().warning}
       active_by=>{at(.Config)}
       on_press=>{go(.Config)}
     />
@@ -181,6 +181,13 @@ fn inst_name(s : model::Store) -> String {
   match s.current_inst() {
     Some(i) => if i.name != "" { i.name } else { i.root }
     None => "导入 SPT 实例"
+  }
+}
+
+fn inst_meta(s : model::Store) -> String {
+  match s.current_inst() {
+    Some(i) => if i.spt_version != "" { "SPT \{i.spt_version}" } else { i.layout }
+    None => "点击选择本地目录"
   }
 }
 
@@ -203,15 +210,21 @@ fn InstancePicker(parent : view::View, root~ : view::View, s~ : model::Store) ->
         fn() { inst_name(s) },
         fn() { s.inst_open.set(!s.inst_open.untracked()) },
         flat=true,
-        height=40.0,
+        height=52.0,
+        radius=12.0,
         pad_x=12.0,
         content=fn(c : view::View) -> Unit {
-          let _ = c.grow(view::Live::Is(1.0)).row(view::Live::Is(true)).gap(view::Live::Is(8.0)).lines_up(view::Live::Is(Some(view::Along::Middle)))
-          <icons::Icon in={c} name="server" size={16.0} color_by=>{ink2()} />
-          <Label in={c} text_by=>{inst_name(s)} size={13.5} weight={600} lines={1} grow />
-          <icons::Icon in={c} name="chevrons-up-down" size={14.0} color_by=>{ink2()} />
+          c.grow(1.0).min_width(0.0).row(false).gap(2.0)
+          <ui::Col in={c} grow={1.0} min_width={0.0} gap={1.0}>
+            <ui::Row align={.Middle} gap={8.0}>
+              <icons::Icon name="server" size={15.0} color_by=>{ink2()} />
+              <Label text_by=>{inst_name(s)} size={13.0} weight={600} lines={1} grow />
+              <icons::Icon name="chevrons-up-down" size={13.0} color_by=>{ink2()} />
+            </ui::Row>
+            <Label text_by=>{inst_meta(s)} size={11.0} tabular secondary lines={1} pad_left={23.0} />
+          </ui::Col>
         },
-      ).grow(view::Live::Is(1.0))
+      ).grow(1.0)
     },
     fn() { "SPT 实例" },
     fn(pop : view::View) -> Unit { instance_popover_body(pop, s) },
@@ -234,36 +247,42 @@ fn inst_row(i : model::Inst, current : String, on_press : () -> Unit) -> lg::Liq
 
 pub fn instance_popover_body(pop : view::View, s : model::Store) -> Unit {
   let path_field = ui::Field::new()
-  let _ = pop.gap(view::Live::Is(10.0))
+  pop.gap(10.0)
   pop.pick(fn() { s.inst_step.get() }, at_once=true, fn(body : view::View, step : Int) -> Unit {
-    let _ = body.gap(view::Live::Is(14.0))
+    body.gap(14.0)
     if step == 1 {
-      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={4.0}>
+      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={8.0}>
         <Label text="SPT 实例" size={15.0} weight={700} grow />
         <lg::Badge label_by=>{"\{s.instances.get().length()} 个"} tone={.Neutral} />
       </ui::Row>
-      let _ = lg::liquid_list_node(
-        body,
-        fn() {
-          let cur = s.current.get()
-          let out : Array[lg::LiquidListRow] = []
-          for i in s.instances.get() {
-            let root = i.root
-            out.push(inst_row(i, cur, fn() {
-              s.select_instance(root)
-              s.inst_open.set(false)
-            }))
-          }
-          out
-        },
-        flat=true,
-      )
+      <PopoverCard in={body}>
+        <ui::Box
+          ref_view={fn(wrap : view::View) {
+            let _ = lg::liquid_list_node(
+              wrap,
+              fn() {
+                let cur = s.current.get()
+                let out : Array[lg::LiquidListRow] = []
+                for i in s.instances.get() {
+                  let root = i.root
+                  out.push(inst_row(i, cur, fn() {
+                    s.select_instance(root)
+                    s.inst_open.set(false)
+                  }))
+                }
+                out
+              },
+              flat=true,
+            )
+          }}
+        />
+      </PopoverCard>
       <ui::Row in={body} rigid align={.Middle} gap={8.0}>
-        <Label text="切换后重新读取 Mod、存档与配置" size={12.0} secondary grow />
+        <Label text="切换后重新读取 Mod、存档与配置" size={12.0} secondary grow pad_left={8.0} />
         <lg::Button flat prominent height={btn_h} pad_x={14.0} label="导入新实例" on_press=>{s.open_import()} />
       </ui::Row>
     } else {
-      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={4.0}>
+      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={8.0}>
         <Label text="导入 SPT 实例" size={15.0} weight={700} grow />
         <lg::Badge label="步骤 2 / 2" tone={.Accent} />
       </ui::Row>
@@ -278,7 +297,7 @@ pub fn instance_popover_body(pop : view::View, s : model::Store) -> Unit {
         submitted=fn(p : String) -> Unit { s.add_instance(p) },
       )
       body.show(fn() { s.probe.get().is_some() }, at_once=true, fn(pr : view::View) -> Unit {
-        <ui::Row in={pr} align={.Middle} gap={8.0} pad_x={4.0}>
+        <ui::Row in={pr} align={.Middle} gap={8.0} pad_x={8.0}>
           <lg::Badge
             label_by=>{
               match s.probe.get() {
@@ -297,25 +316,33 @@ pub fn instance_popover_body(pop : view::View, s : model::Store) -> Unit {
               }
             }
             size={12.5}
+            tabular
             secondary
             grow
           />
         </ui::Row>
       })
       body.show(fn() { s.found.get().length() > 0 }, at_once=true, fn(fd : view::View) -> Unit {
-        let _ = lg::liquid_list_node(
-          fd,
-          fn() {
-            let out : Array[lg::LiquidListRow] = []
-            for i in s.found.get() {
-              let root = i.root
-              out.push(inst_row(i, "", fn() { s.add_instance(root) }))
-            }
-            out
-          },
-          header=fn() { "在本机找到的 SPT" },
-          flat=true,
-        )
+        fd.gap(6.0)
+        <Label in={fd} text="在本机找到的 SPT" size={12.0} weight={600} secondary pad_left={8.0} />
+        <PopoverCard in={fd}>
+          <ui::Box
+            ref_view={fn(wrap : view::View) {
+              let _ = lg::liquid_list_node(
+                wrap,
+                fn() {
+                  let out : Array[lg::LiquidListRow] = []
+                  for i in s.found.get() {
+                    let root = i.root
+                    out.push(inst_row(i, "", fn() { s.add_instance(root) }))
+                  }
+                  out
+                },
+                flat=true,
+              )
+            }}
+          />
+        </PopoverCard>
       })
       <ui::Row in={body} rigid align={.Middle} gap={8.0}>
         <lg::Button flat height={btn_h} pad_x={14.0} label="返回" on_press=>{s.inst_step.set(1)} />

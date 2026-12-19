@@ -36,9 +36,9 @@ fn default_data_dir() -> String {
 
 fn main() -> Unit {
   host::install()
-  lg::set_dark(Some(false))
+  lg::set_dark(None)
   // No system title bar (the page's top row moves the window; minimize / close are the page's own), 960×620 at least.
-  hostapi::window_setup(960.0, 620.0, 1200.0, 760.0, true)
+  hostapi::window_setup(960.0, 620.0, 1200.0, 760.0, inset=true)
   // Kept out of sight until its first frame is drawn, so it never opens blank or jumps into place.
   hostapi::window_hold()
   let data_dir = default_data_dir()

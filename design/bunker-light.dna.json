@@ -1,0 +1,344 @@
+{
+  "meta": {
+    "name": "Bunker Light — Apple macOS Tahoe Liquid Glass + Achromatic Tactical Tool",
+    "description": "Quantified Design DNA for Bunker desktop launcher (Light Mode): bright neutral solid surfaces paired with single-layer floating Liquid Glass chrome, dark armored vault emblem contrast, and restrained semantic badges.",
+    "source_references": [
+      "shots_before/play_light.png",
+      "AFK-surf/invar packages/lg surface_light",
+      "Apple macOS Tahoe Human Interface Guidelines"
+    ],
+    "created_at": "2026-12-19"
+  },
+  "design_system": {
+    "color": {
+      "palette_type": "monochromatic",
+      "primary": {
+        "hex": "#19201d",
+        "role": "Primary heading and body ink on light content surfaces"
+      },
+      "secondary": {
+        "hex": "#646667",
+        "role": "Secondary labels, inactive sidebar icons, technical subtitles, and metadata"
+      },
+      "accent": {
+        "hex": "#037bff",
+        "role": "System blue reserved for primary Launch CTA, active navigation state, and upgrade action"
+      },
+      "neutral": {
+        "scale": [
+          "#f6f6f7",
+          "#dbdfe7",
+          "#a3a7a7",
+          "#646667",
+          "#19201d"
+        ],
+        "usage": "Ordered lightest to darkest. #f6f6f7 is primary canvas background and bright card field; #dbdfe7 is elevated cool gray sidebar/pill surface tint; #a3a7a7 is tertiary ink and separators; #646667 is secondary ink and inactive icons; #19201d is primary dark foreground ink."
+      },
+      "semantic": {
+        "success": "#33be56",
+        "warning": "#b25101",
+        "error": "#d70015",
+        "info": "#037bff"
+      },
+      "surface": {
+        "background": "#f6f6f7",
+        "card": "#ffffff",
+        "elevated": "#dbdfe7"
+      },
+      "contrast_strategy": "high contrast",
+      "measurement": {
+        "k": 8,
+        "sampling": {
+          "method": "deterministic_stratified",
+          "max_pixels": 160000,
+          "sampled_pixels": 160000
+        }
+      },
+      "measured_palette": [
+        { "hex": "#f6f6f7", "coverage": 0.959, "role": "background" },
+        { "hex": "#dbdfe7", "coverage": 0.024, "role": "unassigned" },
+        { "hex": "#19201d", "coverage": 0.0057, "role": "text" },
+        { "hex": "#037bff", "coverage": 0.0046, "role": "accent" },
+        { "hex": "#646667", "coverage": 0.0036, "role": "unassigned" },
+        { "hex": "#a3a7a7", "coverage": 0.0019, "role": "unassigned" },
+        { "hex": "#33be56", "coverage": 0.0011, "role": "unassigned" },
+        { "hex": "#b25101", "coverage": 0.0001, "role": "unassigned" }
+      ]
+    },
+    "typography": {
+      "type_scale": {
+        "display": { "size": "24pt", "weight": 700, "line_height": 1.35, "tracking": "-0.25pt" },
+        "heading_1": { "size": "20pt", "weight": 700, "line_height": 1.35, "tracking": "-0.25pt" },
+        "heading_2": { "size": "19pt", "weight": 700, "line_height": 1.35, "tracking": "-0.25pt" },
+        "heading_3": { "size": "15pt", "weight": 600, "line_height": 1.4, "tracking": "0pt" },
+        "body": { "size": "14pt", "weight": 500, "line_height": 1.4, "tracking": "0pt" },
+        "body_small": { "size": "12.5pt", "weight": 400, "line_height": 1.4, "tracking": "0pt" },
+        "caption": { "size": "12pt", "weight": 400, "line_height": 1.4, "tracking": "0pt" },
+        "overline": { "size": "11.5pt", "weight": 600, "line_height": 1.3, "tracking": "0pt" }
+      },
+      "font_families": {
+        "heading": "SF Pro / Segoe UI Variable / system-ui sans",
+        "body": "SF Pro / Segoe UI Variable / system-ui sans",
+        "mono": "SF Mono / Cascadia Mono / system monospace"
+      },
+      "font_style_notes": "Clean humanist system sans with tabular-nums enabled on ports, versions, counts, roubles, and dates; monospaced code editor and server console."
+    },
+    "spacing": {
+      "base_unit": "4pt",
+      "scale": [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24],
+      "content_density": "compact",
+      "section_rhythm": "18pt vertical gap between primary sections, 12pt horizontal gutter between bento tiles, 24pt page edge padding."
+    },
+    "layout": {
+      "grid_system": "Fixed 248pt sidebar + fluid detail pane with scroll-under PageShell",
+      "max_content_width": "fluid (960pt min, 1200pt default)",
+      "columns": "1 sidebar + 1 detail (3-column overview tile strip on Play; 2-pane split on Config)",
+      "gutter": "12pt",
+      "breakpoints": "760pt collapses SplitShell sidebar behind BackButton island",
+      "alignment_tendency": "strict grid"
+    },
+    "shape": {
+      "border_radius": {
+        "small": "12pt",
+        "medium": "20pt",
+        "large": "28pt",
+        "pill": "16pt-18pt (half control height)"
+      },
+      "border_usage": "subtle 0.5pt hairline",
+      "divider_style": "0.5pt separator inset 20pt from leading edge inside grouped sections"
+    },
+    "elevation": {
+      "shadow_style": "none on content layer, optical rim on floating glass",
+      "levels": {
+        "low": "Solid surface step (#f6f6f7 -> #ffffff) + 0.5pt separator",
+        "medium": "Single-layer floating bar pill groups and segmented control",
+        "high": "Floating Liquid Glass popovers (28pt radius, 12pt control inset) and toast"
+      },
+      "depth_cues": "overlapping layers, solid surface stepping, and selective floating Liquid Glass blur/refraction"
+    },
+    "iconography": {
+      "style": "monochrome geometric outline with custom multi-tone armored vault SVG app mark",
+      "stroke_weight": "1.5pt",
+      "size_scale": "13pt inline chevron, 16-17pt nav/action icons, 28pt sidebar brand mark, 16-256px app ICO",
+      "preferred_set": "AFK-surf/invar packages/icons + custom Bunker SVG emblem"
+    },
+    "motion": {
+      "easing": "damped spring / closed-form continuous",
+      "duration_scale": {
+        "micro": "120ms",
+        "normal": "220ms",
+        "macro": "360ms"
+      },
+      "entrance_pattern": "at_once mount with smooth popover/disclosure transitions",
+      "exit_pattern": "in-place step replacement inside single popover (zero stacked overlays)",
+      "philosophy": "minimal functional"
+    },
+    "components": {
+      "button_style": "Flat capsule buttons (32pt) inside solid cards/popovers; prominent glass Launch/Install CTAs on floating chrome",
+      "input_style": "Flat capsule search bars and text fields; recessed 12pt monospaced well for Config editor",
+      "card_style": "Zero-glass solid SurfaceCard/SurfaceSection (28pt outer corner, 20pt content track, 12pt control track, 0.5pt hairline)",
+      "navigation_pattern": "Edge-to-edge solid 248pt sidebar with instance switcher, neutral-to-accent nav rows, footer server indicator",
+      "modal_style": "Single floating liquid_popover_node mounted on root; multi-step flows swap in place",
+      "list_style": "Grouped sections with 20pt-inset 0.5pt hairlines and 2-step inline destructive confirmations",
+      "component_notes": "Strict Apple two-layer law: zero nested Liquid Glass, <=45% glass coverage, enforced by lg::assert_apple_ui."
+    }
+  },
+  "design_style": {
+    "aesthetic": {
+      "mood": ["clean", "calm", "precise", "native"],
+      "visual_metaphor": "Precision-machined titanium safehouse vault inside bright native desktop glass chrome",
+      "era_influence": "macOS Tahoe Liquid Glass × Braun/Linear industrial minimalism",
+      "genre": "native tactical game launcher & mod manager",
+      "personality_traits": ["composed", "dependable", "uncluttered", "fast"],
+      "adjectives": ["achromatic", "crisp", "functional", "restrained"]
+    },
+    "visual_language": {
+      "complexity": "minimal",
+      "ornamentation": "subtle accents",
+      "whitespace_usage": "balanced compact desktop rhythm with clear breathing room around cards",
+      "visual_weight_distribution": "anchored by Hero Launch CTA and 3-tile overview strip",
+      "focal_strategy": "single hero launch CTA supported by compact scannable status tiles",
+      "contrast_level": "high",
+      "texture_usage": "none on UI surfaces; brushed titanium and amber optical core reserved for app icon"
+    },
+    "composition": {
+      "hierarchy_method": "typographic scale + solid surface stepping + restrained semantic dots",
+      "balance_type": "asymmetric",
+      "flow_direction": "left-to-right SplitShell, top-to-bottom task flow",
+      "grouping_strategy": "dual-track grouped SurfaceSections and 3-column overview bento cards",
+      "negative_space_role": "separates functional groups without heavy borders or boxed chrome"
+    },
+    "imagery": {
+      "photo_treatment": "none",
+      "illustration_style": "precision vector emblem (BunkerMark) and machined squircle app icon",
+      "graphic_elements": "single-pixel hairlines, 7pt status dots, armored vault hatch icon",
+      "pattern_usage": "none",
+      "image_shape": "continuous superellipse squircle (n≈4.65)"
+    },
+    "interaction_feel": {
+      "feedback_style": "inline two-step confirmations and immediate toast feedback",
+      "hover_behavior": "subtle neutral tint wash on clickable rows and overview tiles",
+      "transition_personality": "snappy",
+      "loading_style": "non-blocking button state label and status indicator dot",
+      "microinteraction_density": "low-moderate"
+    },
+    "brand_voice_in_ui": {
+      "tone": "direct and dependable Chinese desktop utility copy",
+      "formality": "concise technical neutral",
+      "cta_style": "direct imperative",
+      "empty_state_approach": "single muted line stating reason and next action",
+      "error_tone": "matter-of-fact with actionable recovery button"
+    }
+  },
+  "visual_effects": {
+    "overview": {
+      "effect_intensity": "subtle-accent",
+      "performance_tier": "lightweight",
+      "fallback_strategy": "solid surface fallback when Reduce Transparency is enabled",
+      "primary_technology": "Native GPU renderer (Metal on macOS, Direct3D 11 on Windows)"
+    },
+    "background_effects": {
+      "type": "none",
+      "description": "Flat solid canvas (#f6f6f7) with zero background blob gradients",
+      "technology": "GPU solid quad fill",
+      "params": {
+        "color_palette": ["#f6f6f7", "#dbdfe7"],
+        "speed": "0",
+        "density": "0",
+        "opacity": "1.0",
+        "blend_mode": "normal"
+      }
+    },
+    "particle_systems": {
+      "enabled": false,
+      "type": "none",
+      "description": "No particle effects",
+      "technology": "none",
+      "params": {
+        "count": 0,
+        "shape": "none",
+        "size_range": "0",
+        "movement_pattern": "none",
+        "color_behavior": "none",
+        "interaction": "none",
+        "spawn_area": "none"
+      }
+    },
+    "3d_elements": {
+      "enabled": false,
+      "type": "none",
+      "description": "No runtime 3D scene; machined depth lives only in the static app icon",
+      "technology": "none",
+      "params": {
+        "renderer": "none",
+        "lighting": "none",
+        "camera": "none",
+        "materials": "none",
+        "geometry": "none",
+        "post_processing": [],
+        "interaction_model": "none"
+      }
+    },
+    "shader_effects": {
+      "enabled": true,
+      "type": "custom-GLSL",
+      "description": "Invar native Liquid Glass optical refraction and soft scroll-edge blur strictly on floating chrome",
+      "technology": "Metal / D3D11 HLSL via AFK-surf/invar packages/lg",
+      "params": {
+        "uniforms": "backdrop capture texture, corner radius, light angle",
+        "vertex_manipulation": "none",
+        "fragment_output": "15-tap adaptive frosted refraction + progressive scroll-edge fade",
+        "noise_type": "none",
+        "distortion": "edge bevel refraction on floating pills and popovers"
+      }
+    },
+    "scroll_effects": {
+      "parallax": {
+        "enabled": false,
+        "layers": "0",
+        "depth_range": "0",
+        "speed_curve": "none"
+      },
+      "scroll_triggered_animations": {
+        "enabled": false,
+        "trigger_points": "none",
+        "animation_type": "none",
+        "scrub_behavior": "none"
+      },
+      "scroll_morphing": {
+        "enabled": false,
+        "description": "Scroll glides cleanly under floating PageShell top bar with smoothstep top-edge blur"
+      }
+    },
+    "text_effects": {
+      "type": "none",
+      "description": "Crisp subpixel/GPU text with tabular numerals where aligned",
+      "technology": "CoreText / DirectWrite",
+      "params": {
+        "split_strategy": "none",
+        "animation_per_unit": "none",
+        "stagger": "none",
+        "effect_style": "none"
+      }
+    },
+    "cursor_effects": {
+      "enabled": false,
+      "type": "none",
+      "description": "Native OS pointer",
+      "params": {
+        "shape": "default",
+        "size": "system",
+        "blend_mode": "normal",
+        "trail": "none",
+        "interaction_zone": "none"
+      }
+    },
+    "image_effects": {
+      "type": "none",
+      "description": "Crisp DPR-aware vector SVG brand mark rasterization via ui_svg",
+      "technology": "invar ui_svg analytic rasterizer",
+      "params": {
+        "filter_pipeline": "premultiplied RGBA exact physical pixels",
+        "hover_transform": "none",
+        "reveal_animation": "none",
+        "distortion_type": "none"
+      }
+    },
+    "glassmorphism_neumorphism": {
+      "enabled": true,
+      "style": "glass",
+      "params": {
+        "blur_radius": "invar lg floating chrome preset",
+        "transparency": "adaptive single-layer floating pills/popovers only",
+        "border_treatment": "0.5pt hairline specular rim",
+        "shadow_type": "soft diffused popover elevation",
+        "light_source_angle": "top-left 135deg"
+      }
+    },
+    "canvas_drawings": {
+      "enabled": false,
+      "type": "none",
+      "description": "No custom 2D canvas drawing",
+      "technology": "none",
+      "params": {
+        "draw_method": "none",
+        "animation_loop": "none",
+        "color_scheme": "none",
+        "responsiveness": "none",
+        "interaction": "none"
+      }
+    },
+    "svg_animations": {
+      "enabled": false,
+      "type": "none",
+      "description": "Static vector BunkerMark emblem",
+      "params": {
+        "animation_method": "none",
+        "path_morphing": "none",
+        "stroke_animation": "none",
+        "filter_effects": "none"
+      }
+    },
+    "composite_notes": "Solid Content Layer (95.9% measured #f6f6f7 background + white cards) provides high legibility while floating Liquid Glass chrome provides macOS Tahoe depth."
+  }
+}

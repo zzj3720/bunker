@@ -1,5 +1,5 @@
-// The Snapshots page (a solid "new snapshot" card over the snapshot history) and the Config page (a scrolling
-// solid file list beside an editor card with live syntax check, undo and save).
+// The Snapshots page (a quick-backup bar over the snapshot history with 2-step destructive confirmation)
+// and the Config page (a non-scrolling split pane with live file search beside a monospaced editor with syntax check).
 
 import "icons"
 import "lg"
@@ -20,6 +20,16 @@ fn snap_kind_label(k : String) -> String {
   }
 }
 
+fn snap_kind_tone(k : String) -> lg::LiquidTone {
+  if k == "before_install" {
+    .Accent
+  } else if k == "before_restore" {
+    .Warning
+  } else {
+    .Neutral
+  }
+}
+
 pub fn snapshots_page(pg : view::View, s : model::Store, back : () -> Unit) -> Unit {
   let note = ui::Field::new()
   let take = fn() {
@@ -33,7 +43,7 @@ pub fn snapshots_page(pg : view::View, s : model::Store, back : () -> Unit) -> U
     leading={fn(l : view::View) -> Unit { <PageTitle in={l} title="存档快照" on_back={back} /> }}
     trailing={fn(tr : view::View) -> Unit { <WindowPills in={tr} /> }}
   >
-    <ui::Col pad_x={24.0} gap={20.0}>
+    <ui::Col pad_x={24.0} gap={18.0}>
       <ui::Row align={.Middle} gap={10.0}>
         <ui::Box
           grow={1.0}
@@ -53,7 +63,12 @@ pub fn snapshots_page(pg : view::View, s : model::Store, back : () -> Unit) -> U
         />
         <lg::Button flat prominent height={36.0} pad_x={16.0} label="立即备份" on_press=>{take()} />
       </ui::Row>
-      <lg::SurfaceSection header="快照历史" footer_by=>{"共 \{s.snapshots.get().length()} 份 · 回滚前会先自动备份当前存档；服务端运行时不能回滚"}>
+      <lg::SurfaceSection
+        header="快照历史"
+        footer={fn() { "共 \{s.snapshots.get().length()} 份 · 回滚前会先自动备份当前存档；服务端运行时不能回滚" }}
+        pad={0.0}
+        pad_y={4.0}
+      >
         <ui::Box
           ref_view={fn(list : view::View) {
             list.show(fn() { s.snapshots.get().length() == 0 }, at_once=true, fn(empty : view::View) -> Unit {
@@ -85,13 +100,24 @@ pub fn snapshots_page(pg : view::View, s : model::Store, back : () -> Unit) -> U
 }
 
 fn snap_row(parent : view::View, s : model::Store, sn : signals::Signal[model::Snap]) -> Unit {
-  let confirm = signals::signal(false)
-  <SectionRow in={parent}>
+  let confirm_restore = signals::signal(false)
+  let confirm_delete = signals::signal(false)
+  let srv_running = fn() -> Bool {
+    let st = s.server.get().state
+    st == "ready" || st == "starting"
+  }
+  <DualRow in={parent} pad_x_right={14.0} pad_y={12.0}>
     <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={4.0}>
       <ui::Row align={.Middle} gap={8.0} wrap line_gap={4.0}>
-        <icons::Icon name="archive" size={18.0} color_by=>{accent()} />
+        <icons::Icon name="archive" size={16.0} color_by=>{ink2()} />
         <Label text_by=>{if sn.get().note != "" { sn.get().note } else { sn.get().id }} size={14.5} weight={600} />
-        <lg::Badge label_by=>{snap_kind_label(sn.get().kind)} tone={.Accent} />
+        <ui::Box
+          ref_view={fn(b : view::View) -> Unit {
+            b.pick(fn() { sn.get().kind }, at_once=true, fn(slot : view::View, kind : String) -> Unit {
+              <lg::Badge in={slot} label={snap_kind_label(kind)} tone={snap_kind_tone(kind)} />
+            })
+          }}
+        />
       </ui::Row>
       <Label
         text_by=>{
@@ -99,15 +125,16 @@ fn snap_row(parent : view::View, s : model::Store, sn : signals::Signal[model::S
           "\{model::moment_text(cur.created_at, s.tz_offset_min)} · \{cur.files} 个文件（\{model::bytes_text(cur.bytes)}） · \{model::str_join(cur.characters, "、")}"
         }
         size={12.5}
+        tabular
         secondary
         wrap
-        pad_left={26.0}
+        pad_left={24.0}
       />
     </ui::Col>
     <ui::Box
       ref_view={fn(v : view::View) {
-        let _ = v.row(view::Live::Is(true)).gap(view::Live::Is(6.0))
-        v.pick(fn() { confirm.get() }, at_once=true, fn(a : view::View, sure : Bool) -> Unit {
+        v.row(true).gap(6.0)
+        v.pick(fn() { confirm_restore.get() }, at_once=true, fn(a : view::View, sure : Bool) -> Unit {
           if sure {
             <lg::Button
               in={a}
@@ -116,88 +143,165 @@ fn snap_row(parent : view::View, s : model::Store, sn : signals::Signal[model::S
               height={btn_h}
               pad_x={10.0}
               label="确认回滚"
+              disabled_by={srv_running}
               on_press=>{
-                confirm.set(false)
-                s.restore(sn.untracked().id)
+                if !srv_running() {
+                  confirm_restore.set(false)
+                  s.restore(sn.untracked().id)
+                }
               }
             />
           } else {
-            <lg::Button in={a} flat height={btn_h} pad_x={10.0} label="回滚" on_press=>{confirm.set(true)} />
+            <lg::Button
+              in={a}
+              flat
+              height={btn_h}
+              pad_x={10.0}
+              label="回滚"
+              disabled_by={srv_running}
+              on_press=>{
+                if !srv_running() {
+                  confirm_delete.set(false)
+                  confirm_restore.set(true)
+                }
+              }
+            />
           }
         })
-        <lg::Button in={v} flat height={btn_h} pad_x={10.0} label="删除" on_press=>{s.delete_snapshot(sn.untracked().id)} />
+        v.pick(fn() { confirm_delete.get() }, at_once=true, fn(a : view::View, sure : Bool) -> Unit {
+          if sure {
+            <lg::Button
+              in={a}
+              flat
+              tint={lg::surface().danger}
+              height={btn_h}
+              pad_x={10.0}
+              label="确认删除"
+              on_press=>{
+                confirm_delete.set(false)
+                s.delete_snapshot(sn.untracked().id)
+              }
+            />
+          } else {
+            <lg::Button
+              in={a}
+              flat
+              height={btn_h}
+              pad_x={10.0}
+              label="删除"
+              on_press=>{
+                confirm_restore.set(false)
+                confirm_delete.set(true)
+              }
+            />
+          }
+        })
       }}
     />
-  </SectionRow>
+  </DualRow>
 }
 
 pub fn config_page(pg : view::View, s : model::Store, back : () -> Unit) -> Unit {
   let editor = ui::Field::new()
+  let search = ui::Field::new()
   let dirty = signals::signal(false)
+  let shown_configs = signals::computed_ref(fn(_ : Option[Array[model::ConfigFile]]) { s.configs_shown() })
   <lg::PageShell
     in={pg}
+    scrollable={false}
     top_edge_blur={true}
     leading={fn(l : view::View) -> Unit { <PageTitle in={l} title="配置文件" on_back={back} /> }}
     trailing={fn(tr : view::View) -> Unit { <WindowPills in={tr} /> }}
   >
     <ui::Box
       ref_view={fn(split : view::View) {
-        // The two panes fill the window under the top bar (60pt) with a 24pt foot, not the page's scroll.
-        let _ = split
-          .padding(view::Live::Is((24.0, 0.0, 24.0, 24.0)))
-          .height(view::Live::By(fn() { Some(ui::dmax(420.0, split.window_h() - 60.0)) }))
+        split
+          .fill()
+          .padding((24.0, 62.0, 24.0, 24.0))
         split.reacts(fn() { s.config_text.get() }, fn(txt : String) -> Unit {
           editor.set(txt)
           dirty.set(false)
         })
-        // One solid surface: the file list and the editor side by side, a 0.5pt hairline between them.
+        // One solid surface: the searchable file list and the monospaced editor side by side, 0.5pt hairline between.
         let _ = split.box(fn(pane : view::View) -> Unit {
-        let _ = pane
-          .fill()
-          .row(view::Live::Is(true))
-          .radius(view::Live::Is(card_r))
-          .ground(view::Live::By(fn() { lg::surface().card }))
-          .edge(view::Live::By(fn() { (lg::hairline_w, lg::surface().separator) }))
-          .clips(view::Live::Is(true))
-        let _ = pane.box(fn(left : view::View) -> Unit {
-          let _ = left
-            .width(view::Live::By(fn() { Some(if is_narrow(left) { 230.0 } else { 270.0 }) }))
-            .shrink(view::Live::Is(0.0))
-            .min_height(view::Live::Is(Some(0.0)))
-          let _ = ui::scroll_box(left, fn(c : view::View) -> Unit {
-            <ui::Col in={c} pad={10.0} gap={2.0}>
-              <Label text_by=>{"配置文件 · \{s.configs.get().length()}"} size={12.0} weight={600} secondary pad_left={10.0} />
-              <ui::Spacer height={4.0} />
-            </ui::Col>
-            let _ = c.box(fn(list : view::View) -> Unit {
-              let _ = list.padding(view::Live::Is((10.0, 0.0, 10.0, 10.0))).gap(view::Live::Is(2.0))
-              list.each(
-                fn() { s.configs.get() },
-                fn(cf : model::ConfigFile) -> String { cf.path },
-                fn(slot : view::View, cf : signals::Signal[model::ConfigFile]) -> Unit {
-                  <PlainRow
-                    in={slot}
-                    title_by=>{model::str_basename(cf.get().path)}
-                    subtitle_by=>{"\{cf.get().owner} · \{model::bytes_text(cf.get().bytes)}"}
-                    active_by=>{s.config_path.get() == cf.get().path}
-                    on_press=>{s.open_config(cf.untracked().path)}
-                  />
-                },
+          pane
+            .fill()
+            .row(true)
+            .radius(28.0)
+            .ground(fn() { lg::surface().card })
+            .edge(fn() { (lg::hairline_w, lg::surface().separator) })
+            .clips(true)
+          let _ = pane.box(fn(left : view::View) -> Unit {
+            left
+              .width(fn() { Some(if is_narrow(left) { 236.0 } else { 284.0 }) })
+              .height_share(1.0)
+              .shrink(0.0)
+              .min_height(0.0)
+            let _ = left.box(fn(top : view::View) -> Unit {
+              top.padding((12.0, 12.0, 12.0, 14.0)).gap(8.0)
+              <Label
+                in={top}
+                text_by=>{
+                  let shown = shown_configs.get().length()
+                  let total = s.configs.get().length()
+                  if shown == total {
+                    "配置文件 · \{total}"
+                  } else {
+                    "显示 \{shown} / 共 \{total}"
+                  }
+                }
+                size={12.0}
+                weight={600}
+                tabular
+                secondary
+                pad_left={8.0}
+              />
+              let _ = lg::liquid_search_bar_node(
+                top,
+                search,
+                placeholder="筛选配置或 Mod",
+                label=fn() { "筛选配置" },
+                flat=true,
+                edited=fn(q : String) -> Unit { s.config_query.set(q) },
+                on_clear=fn() -> Unit { s.config_query.set("") },
               )
             })
+            let _ = left.box(fn(list_wrap : view::View) -> Unit {
+              list_wrap.fill()
+              let _ = ui::scroll_box(list_wrap, fn(c : view::View) -> Unit {
+                c.padding((10.0, 2.0, 10.0, 12.0)).gap(2.0)
+                c.show(fn() { shown_configs.get().length() == 0 }, at_once=true, fn(empty : view::View) -> Unit {
+                  <ui::Box in={empty} pad={10.0}>
+                    <Label text="没有匹配的配置文件。" size={12.5} secondary />
+                  </ui::Box>
+                })
+                c.each(
+                  fn() { shown_configs.get() },
+                  fn(cf : model::ConfigFile) -> String { cf.path },
+                  fn(slot : view::View, cf : signals::Signal[model::ConfigFile]) -> Unit {
+                    <PlainRow
+                      in={slot}
+                      title_by=>{model::str_basename(cf.get().path)}
+                      subtitle_by=>{"\{cf.get().owner} · \{model::bytes_text(cf.get().bytes)}"}
+                      active_by=>{s.config_path.get() == cf.get().path}
+                      radius={12.0}
+                      on_press=>{s.open_config(cf.untracked().path)}
+                    />
+                  },
+                )
+              })
+            })
           })
-        })
-        let _ = pane.box(fn(sep : view::View) -> Unit {
-          let _ = sep
-            .width(view::Live::Is(Some(lg::hairline_w)))
-            .height_share(view::Live::Is(1.0))
-            .shrink(view::Live::Is(0.0))
-            .ground(view::Live::By(fn() { lg::surface().separator }))
-        })
-        let _ = pane.box(fn(right : view::View) -> Unit {
-          let _ = right.fill().padding(view::Live::Is((card_pad, card_pad, card_pad, card_pad))).gap(view::Live::Is(12.0))
-          let c = right
-          {
+          let _ = pane.box(fn(sep : view::View) -> Unit {
+            sep
+              .width(lg::hairline_w)
+              .height_share(1.0)
+              .shrink(0.0)
+              .ground(fn() { lg::surface().separator })
+          })
+          let _ = pane.box(fn(right : view::View) -> Unit {
+            right.fill().padding((20.0, 18.0, 20.0, 16.0)).gap(12.0)
+            let c = right
             <ui::Row in={c} align={.Middle} gap={8.0}>
               <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={2.0}>
                 <Label
@@ -225,37 +329,31 @@ pub fn config_page(pg : view::View, s : model::Store, back : () -> Unit) -> Unit
             <ui::Box
               in={c}
               ref_view={fn(well : view::View) {
-                let _ = well
-                  .grow(view::Live::Is(1.0))
-                  .basis(view::Live::Is(Some(0.0)))
-                  .min_height(view::Live::Is(Some(160.0)))
-                  .radius(view::Live::Is(lg::r_row))
-                  .ground(view::Live::By(fn() { lg::surface().code_bg }))
-                  .edge(view::Live::By(fn() { (lg::hairline_w, lg::surface().separator) }))
-                  .padding(view::Live::Is((14.0, 12.0, 14.0, 12.0)))
-                  .clips(view::Live::Is(true))
-                well.reacts(fn() { lg::is_dark() }, fn(_d : Bool) -> Unit {
-                  editor.color = lg::surface().ink
-                  editor.ph_color = lg::surface().ink_secondary
-                  editor.caret_color = lg::surface().accent
-                })
+                well
+                  .grow(1.0)
+                  .basis(0.0)
+                  .min_height(160.0)
+                  .radius(12.0)
+                  .ground(fn() { lg::surface().code_bg })
+                  .edge(fn() { (lg::hairline_w, lg::surface().separator) })
+                  .padding((14.0, 12.0, 14.0, 12.0))
+                  .clips(true)
                 let ed = ui::field(
                   well,
                   editor,
                   placeholder="选择配置文件后在这里编辑 JSON / JSONC / CFG",
                   font_size=13.0,
                   max_lines=0,
+                  mono=true,
                   enter_sends=false,
                   label="配置内容",
                   edited=fn(t : String) -> Unit {
                     dirty.set(t != s.config_text.untracked())
                     s.check_config(t)
                   },
-                  color=lg::surface().ink,
-                  placeholder_color=lg::surface().ink_secondary,
-                  caret_color=lg::surface().accent,
+                  colors_by=fn() { (lg::surface().ink, lg::surface().ink_secondary, lg::surface().accent) },
                 )
-                let _ = ed.grow(view::Live::Is(1.0))
+                ed.grow(1.0)
               }}
             />
             <ui::Row in={c} align={.Middle} gap={8.0}>
@@ -305,8 +403,7 @@ pub fn config_page(pg : view::View, s : model::Store, back : () -> Unit) -> Unit
                 on_press=>{s.save_config(editor.text())}
               />
             </ui::Row>
-          }
-        })
+          })
         })
       }}
     />

@@ -1,6 +1,6 @@
 [package]
 name = "bunker"
-version = "0.2.0"
+version = "0.3.0"
 
 [dependencies]
 corelink = { path = "../../packages/corelink" }
@@ -29,6 +29,6 @@ frameworks = [
 ]
 
 [link.windows]
-# MBUI_ENV resource (tools/build-win.sh compiles assets/app.rc) and a GUI app (no console)
+# ICON #1 + INVAR_ENV/MBUI_ENV resource (tools/build-win.sh compiles assets/app.rc).
+# Subsystem WINDOWS and WinMain forwarding are provided by invar's packages/host.
 objects = ["../../../out/app.res"]
-flags = ["-mwindows"]

@@ -18,7 +18,7 @@ fn page_name(p : model::Page) -> String {
 
 fn open_tree(s : model::Store, dark : Bool, w : Double) -> ui::Tester {
   lg::set_dark(Some(dark))
-  let t = ui::Tester::tree(fn(root : view::View) -> Unit { bunker_app(root, s) }, width=w, height=760.0, theme=lg::ui_theme)
+  let t = ui::Tester::tree(fn(root : view::View) -> Unit { bunker_app(root, s) }, w=w, h=760.0, theme=lg::ui_theme)
   // let popovers and disclosures finish opening
   t.run_for(800.0)
   t
@@ -76,11 +76,11 @@ test "narrow window: back island shows the sidebar, a nav row brings the page ba
     let s = model::Store::demo()
     let t = open_tree(s, dark, 720.0)
     debug_assert(t.find("启动").is_some(), "play page title shown")
-    t.press("Bunker")
+    t.tap_text("Bunker")
     t.run_for(400.0)
     debug_assert(t.find("SPT 4.1.6 主力档").is_some(), "sidebar shows the instance picker")
     lg::assert_apple_ui(t, label="bunker_sidebar_narrow_\{dark}")
-    t.press("Mod")
+    t.tap_text("Mod")
     t.run_for(400.0)
     debug_assert(t.find("Mod 管理").is_some(), "mods page after pressing its nav row")
     t.dispose()
@@ -155,10 +155,36 @@ test "pressing launch with an incompatible mod opens the gate popover" {
   let s = model::Store::demo()
   demo_conflict(s)
   let t = open_tree(s, false, 1200.0)
-  t.press("一键启动游戏")
+  t.tap_text("一键启动游戏")
   t.run_for(600.0)
   debug_assert(s.gate_open.untracked(), "gate opened")
   debug_assert(t.find("仍然启动").is_some(), "gate step 1")
   lg::assert_apple_ui(t, label="bunker_gate_pressed", allow_large_overlay=true)
+  t.dispose()
+}
+
+test "snapshot delete requires two-step inline confirmation" {
+  let s = model::Store::demo()
+  s.page.set(.Snapshots)
+  let t = open_tree(s, false, 1200.0)
+  debug_assert(t.find("删除").is_some(), "delete button shown")
+  debug_assert(t.find("确认删除").is_none(), "confirm delete hidden initially")
+  t.tap_text("删除")
+  t.run_for(300.0)
+  debug_assert(t.find("确认删除").is_some(), "confirm delete shown after first press")
+  lg::assert_apple_ui(t, label="bunker_snapshot_confirm_delete")
+  t.dispose()
+}
+
+test "config page filters files live via config_query" {
+  let s = model::Store::demo()
+  s.page.set(.Config)
+  let t = open_tree(s, true, 1200.0)
+  debug_assert(t.find("配置文件 · 3").is_some(), "shows total 3 configs")
+  s.config_query.set("raidxphud")
+  t.run_for(300.0)
+  debug_assert(t.find("显示 1 / 共 3").is_some(), "shows filtered count")
+  debug_assert(t.find("com.zzj.raidxphud.cfg").is_some(), "matched file visible")
+  lg::assert_apple_ui(t, label="bunker_config_filtered")
   t.dispose()
 }
