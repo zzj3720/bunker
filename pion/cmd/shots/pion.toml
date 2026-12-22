@@ -5,7 +5,7 @@ version = "0.1.0"
 [dependencies]
 film = { path = "../../deps/invar/packages/film" }
 host = { path = "../../deps/invar/packages/host" }
-lg = { path = "../../deps/invar/packages/lg" }
+
 ui = { path = "../../deps/invar/packages/ui" }
 view = { path = "../../deps/invar/packages/view" }
 model = { path = "../../packages/model" }

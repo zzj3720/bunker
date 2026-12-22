@@ -37,3 +37,15 @@ test "configs_shown filters by filename, owner and path" {
   s.config_query.set("   ")
   debug_assert(s.configs_shown().length() == 3, "trimmed blank shows all")
 }
+
+test "discard invalidates a pending config diagnostic" {
+  let s = Store::new(fn(_, _, _) {})
+  s.config_path.set("settings.json")
+  s.check_config("{")
+  s.discard_config_check()
+  s.on_message("{\"id\":1,\"ok\":true,\"data\":{\"ok\":false,\"error\":\"line 1\"}}")
+  debug_assert(s.config_check.untracked() == "", "stale error after undo")
+  s.check_config("[")
+  s.on_message("{\"id\":2,\"ok\":true,\"data\":{\"ok\":false,\"error\":\"line 2\"}}")
+  debug_assert(s.config_check.untracked() == "line 2", "new edits still validate")
+}

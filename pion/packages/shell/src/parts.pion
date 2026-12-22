@@ -1,239 +1,64 @@
-// Shared pieces of the Bunker shell, all on invar's `lg` (Apple two-layer: solid Content Layer + floating glass
-// chrome). Colours come only from `lg::surface()`; icons from invar's `icons` package (and Bunker's SVG mark in `brand.pion`).
-
-import "headless"
-import "hostapi"
-import "icons"
-import "lg"
+import "desktop_tokens"
+import "desktop_ui"
+import "model"
+import "signals"
 import "ui"
 import "view"
+import "hostapi"
 
-/// Popovers: radius and padding chosen so a 32pt footer button (r=16) sits concentric in the corner (28 - 12 = 16).
-pub let pop_r : Double = 28.0
-pub let pop_pad : Double = 12.0
-/// Top-bar pills: 36pt high, 2pt in, so the 32pt buttons inside keep a 36pt hit area and sit concentric (18 - 2 = 16).
-pub let pill_h : Double = 36.0
-/// Buttons inside popovers and cards.
-pub let btn_h : Double = 32.0
-/// Content cards: padding aligned with invar's 28pt/20pt dual-track card geometry.
-pub let card_r : Double = 20.0
-pub let card_pad : Double = 20.0
-/// Below this the window shows the sidebar or a page, not both (SplitShell's breakpoint).
-pub let narrow_w : Double = 760.0
-
-pub fn ink() -> Int64 {
-  lg::surface().ink
-}
-
-pub fn ink2() -> Int64 {
-  lg::surface().ink_secondary
-}
-
-pub fn accent() -> Int64 {
-  lg::surface().accent
-}
-
-/// Whether the window is too narrow for sidebar and page side by side.
-pub fn is_narrow(v : view::View) -> Bool {
-  let w = v.window_w()
-  w > 0.0 && w < narrow_w
-}
-
-/// Body text in the Content Layer palette, with optional tabular numerals.
-pub fn Label(
-  parent : view::View,
-  text~ : String = "",
-  text_by? : () -> String,
-  size~ : Double = 14.0,
-  weight~ : Int = 400,
-  wrap~ : Bool = false,
-  lines~ : Int = 0,
-  tabular~ : Bool = false,
-  secondary~ : Bool = false,
-  color_by? : () -> Int64,
-  grow~ : Bool = false,
-  pad_left~ : Double = 0.0,
-) -> view::View {
-  let t = match text_by {
-    Some(f) => view::Live::By(f)
-    None => view::Live::Is(text)
-  }
-  let c = match color_by {
-    Some(f) => f
-    None => if secondary { ink2 } else { ink }
-  }
-  let base_look = lg::words_at(size, weight=weight, wrap=wrap || lines > 0, lines=lines)
-  let look = if tabular {
-    view::WordsLook::{ ..base_look, tabular: Some(true) }
-  } else {
-    base_look
-  }
-  parent.box(fn(w : view::View) -> Unit {
-    w.words(t, look=look).ink(c)
-    if pad_left > 0.0 {
-      w.margin((pad_left, 0.0, 0.0, 0.0))
-    }
-    if grow || wrap {
-      w.grow(1.0).basis(0.0).min_width(0.0)
-    }
+fn line(p : view::View, body : (view::View) -> Unit) -> Unit {
+  let _ = p.box(fn(r){
+    let _ = r.row(.Is(true)).gap(.Is(desktop_tokens::sp_12)).lines_up(.Is(Some(.Middle)))
+    body(r)
   })
 }
-
-/// A flat (zero-glass) icon button for bars and cards: `lg::Button flat ghost` holding an invar icon.
-pub fn IconAction(
-  parent : view::View,
-  icon~ : String,
-  label~ : String,
-  on_press~ : () -> Unit,
-  disabled_by? : () -> Bool,
-) -> view::View {
-  let dis = match disabled_by {
-    Some(f) => f
-    None => fn() { false }
-  }
-  <lg::Button in={parent} flat ghost height={32.0} pad_x={10.0} label={label} on_press={on_press} disabled_by={dis}>
-    <icons::Icon name={icon} size={16.0} color_by=>{ink()} />
-  </lg::Button>
+fn pad(p : view::View) -> Unit {
+  let x = desktop_tokens::sp_24
+  let _ = p.padding(.Is((x,x,x,x))).gap(.Is(desktop_tokens::sp_16))
 }
-
-/// The window's own controls (no system title bar): minimize and close, in their own floating pill.
-pub fn WindowPills(parent : view::View) -> view::View {
-  <lg::BarPillGroup in={parent} height={pill_h} label="窗口">
-    <IconAction icon="minus" label="最小化" on_press=>{hostapi::window_act(1)} />
-    <IconAction icon="close" label="关闭" on_press=>{hostapi::window_act(3)} />
-  </lg::BarPillGroup>
-}
-
-/// A page's leading bar slot: a back island when the window is narrow, then the page's title (the window's drag row).
-pub fn PageTitle(parent : view::View, title~ : String, on_back~ : () -> Unit) -> view::View {
-  parent.show(fn() { is_narrow(parent) }, at_once=true, fn(b : view::View) -> Unit {
-    <lg::BackButton in={b} label="Bunker" on_press={on_back} />
-  })
-  let _ = parent.box(fn(t : view::View) -> Unit {
-    t
-      .moves_window(true)
-      .row(true)
-      .height(36.0)
-      .min_width(160.0)
-      .lines_up(view::Along::Middle)
-      .padding((6.0, 0.0, 6.0, 0.0))
-    <Label in={t} text={title} size={20.0} weight={700} />
-  })
-  parent
-}
-
-/// A concentric inner card inside a Liquid Glass popover (`r = pop_r - pop_pad = 16pt`), ensuring list text stays
-/// crisp and legible over saturated controls beneath the popover while clipping active-row fills cleanly.
-pub fn PopoverCard(parent : view::View, children~ : (view::View) -> Unit) -> view::View {
-  parent.box(fn(c : view::View) -> Unit {
-    c
-      .radius(pop_r - pop_pad)
-      .ground(fn() { lg::alpha(lg::surface().card, 0.94) })
-      .edge(fn() { (lg::hairline_w, lg::surface().separator) })
-      .clips(true)
-    children(c)
+fn pane(p : view::View,body : (view::View)->Unit) -> Unit {
+  let _ = desktop_ui::Surface(p,kind=.Sidebar,radius=.R(0.0),children=fn(c){
+    let _ = c.width(.Is(Some(320.0)))
+    pad(c)
+    body(c)
   })
 }
-
-/// A hairline between rows of a section, inset from the leading edge as Apple's grouped lists are.
-pub fn Divider(parent : view::View, inset~ : Double = 20.0) -> view::View {
-  parent.box(fn(d : view::View) -> Unit {
-    d.padding((inset, 0.0, 0.0, 0.0))
-    let _ = d.box(fn(line : view::View) -> Unit {
-      line.height(lg::hairline_w).ground(fn() { lg::surface().separator })
-    })
-  })
+fn gap(p : view::View) -> Unit {
+  let _ = p.box(fn(b){let _ = b.fill()})
 }
-
-/// A row of a section: leading content and trailing controls, padded clear of the card's corner arcs.
-pub fn SectionRow(parent : view::View, pad_y~ : Double = 12.0, min_h~ : Double = 52.0, children~ : (view::View) -> Unit) -> view::View {
-  parent.box(fn(r : view::View) -> Unit {
-    r
-      .row(true)
-      .lines_up(view::Along::Middle)
-      .gap(12.0)
-      .min_height(min_h)
-      .padding((card_pad, pad_y, card_pad, pad_y))
-    children(r)
-  })
+fn strong(p : view::View,s : String) -> Unit {
+  let _ = desktop_ui::Label(p,text=fn(){s},style=.Callout,weight=desktop_tokens::w_semibold)
 }
-
-/// A row aligned with `lg::SurfaceSection`'s dual-track layout (`20pt` leading text, `12pt` trailing control).
-pub fn DualRow(parent : view::View, pad_x_right~ : Double = 12.0, pad_y~ : Double = 12.0, min_h~ : Double = 52.0, children~ : (view::View) -> Unit) -> view::View {
-  parent.box(fn(r : view::View) -> Unit {
-    r
-      .row(true)
-      .lines_up(view::Along::Middle)
-      .gap(12.0)
-      .min_height(min_h)
-      .padding((card_pad, pad_y, pad_x_right, pad_y))
-    children(r)
-  })
+fn muted(p : view::View,s : String) -> Unit {
+  let _ = desktop_ui::Label(p,text=fn(){s},style=.Footnote,ink=.Secondary,tabular=true)
 }
-
-/// A pair of words: a secondary name and its value, on one row.
-pub fn KeyValue(parent : view::View, key~ : String, value_by~ : () -> String) -> view::View {
-  <SectionRow in={parent} pad_y={12.0} min_h={44.0}>
-    <Label text={key} size={13.5} secondary grow />
-    <Label text_by={value_by} size={13.5} weight={600} tabular />
-  </SectionRow>
+fn heavy(p : view::View,s : String) -> Unit {
+  let _ = desktop_ui::Label(p,text=fn(){s},style=.Title1,weight=desktop_tokens::w_bold,tabular=true)
 }
-
-/// A plain selectable row straight on a solid surface (sidebar, the config file list): no card around it, only a
-/// rounded tint under the selected row (and a lighter one under the hovered row), as macOS sidebars draw it.
-pub fn PlainRow(
-  parent : view::View,
-  title_by~ : () -> String,
-  subtitle_by? : () -> String,
-  value_by~ : () -> String = fn() { "" },
-  active_by~ : () -> Bool,
-  icon~ : String = "",
-  icon_color~ : () -> Int64 = ink2,
-  radius~ : Double = 10.0,
-  on_press~ : () -> Unit,
-) -> view::View {
-  let has_sub = subtitle_by.is_some()
-  let sub = match subtitle_by {
-    Some(f) => f
-    None => fn() { "" }
-  }
-  headless::button(
-    parent,
-    title_by,
-    fn(_e) -> Unit { on_press() },
-    fn(r : view::View, btn : headless::Button) -> Unit {
-      r
-        .row(true)
-        .lines_up(if has_sub { view::Along::Start } else { view::Along::Middle })
-        .gap(10.0)
-        .min_height(36.0)
-        .padding((10.0, if has_sub { 8.0 } else { 0.0 }, 10.0, if has_sub { 8.0 } else { 0.0 }))
-        .radius(radius)
-        .ground(fn() {
-          if active_by() {
-            lg::surface().row_selected
-          } else if btn.hovered() {
-            lg::surface().row_hover
-          } else {
-            lg::clear
-          }
-        })
-      if icon != "" {
-        <icons::Icon in={r} name={icon} size={17.0} color_by={fn() { if active_by() { lg::surface().accent } else { icon_color() } }} />
-      }
-      <ui::Col in={r} width={0.0} grow={1.0} min_width={0.0} gap={2.0}>
-        <Label
-          text_by={title_by}
-          size={14.0}
-          weight={if has_sub { 500 } else { 600 }}
-          lines={if has_sub { 2 } else { 1 }}
-          color_by=>{if active_by() && !has_sub { lg::surface().accent } else { ink() }}
-        />
-        <ui::Show when=>{has_sub && sub() != ""} at_once>
-          <Label text_by={sub} size={12.0} secondary lines={1} />
-        </ui::Show>
-      </ui::Col>
-      <Label in={r} text_by={value_by} size={12.5} tabular secondary />
-    },
-  )
+fn action(p:view::View,name:String,press:()->Unit,kind~:desktop_ui::ButtonKind = .Outline,off~:()->Bool=fn(){false})->Unit{
+  desktop_ui::Button(p,label=fn(){name},kind~,disabled=off,on_press=press)
+}
+fn info(p:view::View,text:()->String)->Unit{
+  desktop_ui::Label(p,text~,ink=.Secondary,wrap=true,tabular=true)
+}
+fn section(p:view::View,text:()->String)->Unit{
+  desktop_ui::Label(p,text~,style=.Title2,weight=desktop_tokens::w_semibold,wrap=true)
+}
+fn scroll(p:view::View,build:(view::View)->Unit)->Unit{
+  ui::scroll_box(p,fn(c){c.gap(desktop_tokens::sp_12);build(c)}).fill()
+}
+fn sheet(p:view::View,opened:signals::Signal[Bool],title:String,build:(view::View)->Unit)->Unit{
+  let host=desktop_ui::SheetHost::new()
+  p.reacts(fn(){opened.get()},fn(on){if on {host.open()} else {host.close()}})
+  p.reacts(fn(){host.is_open()},fn(on){if !on {opened.set(false)}},at_start=false)
+  desktop_ui::Sheet(p,host~,title=fn(){title},close_label="关闭",children=fn(c){c.gap(desktop_tokens::sp_12);build(c)})
+}
+fn choice(p:view::View,name:String,body:String,confirm:String,run:()->Unit,kind~:desktop_ui::ButtonKind = .Ghost,off~:()->Bool=fn(){false})->Unit{
+  let host=desktop_ui::AlertDialogHost::new()
+  action(p,name,fn(){host.show(title=confirm+"？",message=body,confirm_label=confirm,cancel_label="取消",on_confirm=fn(){if !off(){run()}})},kind~,off~)
+  desktop_ui::AlertDialog(p,host~)
+}
+fn running(s:model::Store)->Bool{
+  let state=s.server.get().state
+  state=="running" || state=="starting" || state=="external" || state=="stopping"
 }
