@@ -256,3 +256,17 @@ test "tray quit requests a clean exit only for its own menu action" {
   debug_assert(exits[0] == 1, "request exit")
   t.dispose()
 }
+
+test "inset toolbar exposes minimize maximize restore and close at minimum width" {
+  let t=open_tree(model::Store::demo(),false,960.0)
+  debug_assert(t.drawn_by_name("最大化").is_some(),"missing maximize")
+  t.tap_by_name("最小化")
+  t.tap_by_name("最大化")
+  t.set_window_zoomed(true)
+  t.run_for(120.0)
+  t.tap_by_name("还原")
+  t.tap_by_name("关闭到托盘")
+  let a=t.window_acts()
+  debug_assert(a.length()==4 && a[0]==1 && a[1]==2 && a[2]==2 && a[3]==3,"window actions")
+  t.dispose()
+}

@@ -22,8 +22,8 @@ fn default_data_dir() -> String {
 fn main(world : World) -> Int {
   host::install()
   hostapi::menu_setup("[{\"role\":\"tray\",\"items\":[{\"title\":\"打开 Bunker\",\"role\":\"show\"},{\"separator\":true},{\"title\":\"退出 Bunker\",\"action\":\"bunker.quit\"}]}")
-  // Use native caption buttons and Snap. Minimum client area is 960 × 620.
-  hostapi::window_setup(960.0, 620.0, 1000.0, 620.0, inset = false)
+  // Inset controls share the navigation row. Minimum client area is 960 × 620.
+  hostapi::window_setup(960.0, 620.0, 1000.0, 620.0, inset = true)
   // Kept out of sight until its first frame is drawn, so it never opens blank or jumps into place.
   hostapi::window_hold()
   let data_dir = default_data_dir()
