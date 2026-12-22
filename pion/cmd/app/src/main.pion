@@ -21,6 +21,7 @@ fn default_data_dir() -> String {
 
 fn main(world : World) -> Int {
   host::install()
+  hostapi::menu_setup("[{\"role\":\"tray\",\"items\":[{\"title\":\"打开 Bunker\",\"role\":\"show\"},{\"separator\":true},{\"title\":\"退出 Bunker\",\"action\":\"bunker.quit\"}]}")
   // No system title bar (the page's top row moves the window; minimize / close are the page's own), 960×620 at least.
   hostapi::window_setup(960.0, 620.0, 1000.0, 620.0, inset = true)
   // Kept out of sight until its first frame is drawn, so it never opens blank or jumps into place.
@@ -36,7 +37,8 @@ fn main(world : World) -> Int {
       let engine = corelink::engine(data_dir)
       ctx.run_loop(fn(cmd, emit) {
         cmd.2.update(fn(b) {
-          corelink::handle(engine, cmd.0, cmd.1, b, emit)
+          // The quit marker follows all already queued file operations.
+          if cmd.0 == -1L { emit("quit") } else { corelink::handle(engine, cmd.0, cmd.1, b, emit) }
           b
         })
       })
@@ -52,7 +54,9 @@ fn main(world : World) -> Int {
     ui::run(
       "Bunker · SPT 启动器",
       fn(root : view::View) -> Unit {
-        worker.bind(fn(msg) { store.on_message(msg) })
+        worker.bind(fn(msg) {
+          if msg == "quit" { hostapi::exit(0) } else { store.on_message(msg) }
+        })
         let shown = ui::ref_new(false)
         let _ = ui::on_before_frame(fn() {
           let _ = incoming.drain(fn(msg) { let _ = worker.send((0L, msg, Mutex::new(Bytes::new(0)))) })
@@ -62,7 +66,7 @@ fn main(world : World) -> Int {
             hostapi::window_show()
           }
         })
-        shell::bunker_app(root, store)
+        shell::bunker_app(root, store, quit=fn(){let _=worker.send((-1L,"",Mutex::new(Bytes::new(0))))})
       },
     )
     corelink::shutdown()

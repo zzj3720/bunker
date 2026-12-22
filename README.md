@@ -6,6 +6,8 @@ An open-source desktop launcher and mod manager for SPT (Single Player Tarkov): 
 
 ## 功能
 
+Windows 下点 × 收到系统托盘，右键托盘图标可打开或退出 Bunker。退出前如有未保存的配置会弹窗确认，已排队的写入会先执行完。
+
 - **多实例**：自动识别 SPT 3.11 / 4.0（`SPT/SPT.Server.exe`、`SPT/user/mods`）、4.1+（`SPT_Runtime/…`）和老版本根目录布局，读出 SPT、EFT、BepInEx 的版本（直接解析 PE 版本资源）。首次运行会在常见位置（各盘 `Games`、`SPT`）找已安装的 SPT。
 - **启动与服务端**：拉起 `SPT.Server.exe` 并流式读取它的输出（按颜色和 `[WARN]`/`[ERROR]` 分级计数）；端口通了才算就绪；停止时先给它的控制台发 Ctrl+Break，让服务端自己保存存档，超时提示手动检查，避免强行中断存盘。通过自签名 HTTPS 调启动器接口（`/launcher/profiles`、`/launcher/profile/login`、`/launcher/profile/register`，新版服务端的 `/launcher/v2/*` 也支持），然后像官方启动器一样带 `-token=<profileId> -config={'BackendUrl':…}` 启动 `EscapeFromTarkov.exe`。可选在启动前清理 `BepInEx/cache` 和 `%TEMP%\Battlestate Games\EscapeFromTarkov`。6969 端口上如果已有别的程序启动的服务端，Bunker 只会识别它，不会去动它。
 - **服务端 / 客户端成对的 Mod 管理**：

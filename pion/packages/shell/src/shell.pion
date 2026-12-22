@@ -6,7 +6,7 @@ import "ui"
 import "view"
 import "hostapi"
 
-pub fn bunker_app(root:view::View,s:model::Store)->Unit{
+pub fn bunker_app(root:view::View,s:model::Store,quit~:()->Unit=fn(){()})->Unit{
   let _ = root.box(fn(p){
     desktop_tokens::provide_theme(p,ui::system_dark)
     p.fill().ground(fn(){desktop_tokens::theme(p).canvas})
@@ -17,6 +17,13 @@ pub fn bunker_app(root:view::View,s:model::Store)->Unit{
         guard_loss.show(title="放弃未保存的修改？",message=s.config_path.untracked(),confirm_label="放弃修改",cancel_label="继续编辑",on_confirm=fn(){dirty.set(false); run()})
       } else {run()}
     }
+    ui::on_message(hostapi::system_channel,fn(text,_){
+      guard hostapi::json_parse(text) is Some(msg) else {return}
+      if model::jstr(msg,"menu")=="bunker.quit"{
+        if dirty.untracked(){let _=hostapi::window_front_id(0)}
+        protect(quit)
+      }
+    })
     let chosen=signals::signal("")
     <ui::Row in={p} moves_window rigid pad={12.0} gap={12.0} align={.Middle}>
       <BunkerMark />
@@ -33,7 +40,7 @@ pub fn bunker_app(root:view::View,s:model::Store)->Unit{
       </ui::Col>
       <desktop_ui::Button label=>{"导入实例"} kind={.Ghost} on_press=>{s.inst_open.set(true);s.open_import()} />
       <desktop_ui::Button label=>{"—"} said_by=>{"最小化"} kind={.Ghost} on_press=>{hostapi::window_act(1)} />
-      <desktop_ui::Button label=>{"×"} said_by=>{"关闭"} kind={.Ghost} on_press=>{protect(fn(){hostapi::window_act(3)})} />
+      <desktop_ui::Button label=>{"×"} said_by=>{"关闭到托盘"} kind={.Ghost} on_press=>{hostapi::window_act(3)} />
     </ui::Row>
     desktop_ui::Separator(p)
     p.switch_by(fn(){s.current.get()},fn(body,path){
