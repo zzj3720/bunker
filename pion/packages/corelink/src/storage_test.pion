@@ -1,93 +1,123 @@
 import "model"
 
-fn fixture()->String {
-  let root=string_of(get("temp","",""))+"/bunker-test-"+stamp()
-  debug_assert(!exists(root),"isolated fixture")
-  for s in ["EscapeFromTarkov.exe","SPT_Runtime/SPT.Server.exe","BepInEx/plugins/Demo.dll"]{
-    debug_assert(error(io("write",root+"/"+s,""))=="","fixture")
+fn fixture() -> String {
+  let root = string_of(get("temp", "", ""))+"/bunker-test-"+stamp()
+  debug_assert(!exists(root), "isolated fixture")
+  for s in ["EscapeFromTarkov.exe", "SPT_Runtime/SPT.Server.exe", "BepInEx/plugins/Demo.dll"] {
+    debug_assert(error(io("write", root+"/"+s, "")) == "", "fixture")
   }
   root
 }
+
 test "registry settings and instance layout" {
-  let r=fixture()
-  let q=obj([("op",js("instances.add")),("path",js(r))])
-  debug_assert(model::jstr(registry(r,q),"layout")=="spt_runtime","layout")
-  put(q,"op",js("instances.list"))
-  debug_assert(model::jstr(registry(r,q),"current")==r,"current")
-  put(q,"op",js("settings.set"));put(q,"values",obj([("minimize",jb(true))]))
-  debug_assert(model::jbool(registry(r,q),"minimize"),"settings")
-  let _=io("remove",r,"")
+  let r = fixture()
+  let q = obj([("op", js("instances.add")), ("path", js(r))])
+  debug_assert(model::jstr(registry(r, q), "layout") == "spt_runtime", "layout")
+  put(q, "op", js("instances.list"))
+  debug_assert(model::jstr(registry(r, q), "current") == r, "current")
+  put(q, "op", js("settings.set"))
+  put(q, "values", obj([("minimize", jb(true))]))
+  debug_assert(model::jbool(registry(r, q), "minimize"), "settings")
+  let _ = io("remove", r, "")
 }
+
 test "restore keeps a backup and validates all files before touching profiles" {
-  let r=fixture()
-  let path=profiles_dir(r)+"/角色.json"
-  let _=io("write",path,"first")
-  let meta=snapshot(r,"一","manual")
-  debug_assert(error(meta)=="",encode(meta))
-  let _=io("write",path,"second")
-  let q=obj([("op",js("snapshots.restore")),("id",model::jget(meta,"id"))])
-  let v=snapshots(r,q)
-  debug_assert(error(v)=="" && read(path)=="first",encode(v))
-  let list=items(snapshots(r,obj([("op",js("snapshots.list"))])))
-  debug_assert(list.length()==2 && model::jstr(list[0],"kind")=="before_restore","automatic snapshot")
-  let _=io("remove",r+"/.bunker/snapshots/"+model::jstr(meta,"id")+"/profiles/角色.json","")
-  let _=io("write",path,"third")
-  debug_assert(error(snapshots(r,q))!="" && read(path)=="third","no partial restore")
-  let _=io("remove",r,"")
+  let r = fixture()
+  let path = profiles_dir(r)+"/角色.json"
+  let _ = io("write", path, "first")
+  let meta = snapshot(r, "一", "manual")
+  debug_assert(error(meta) == "", encode(meta))
+  let _ = io("write", path, "second")
+  let q = obj([("op", js("snapshots.restore")), ("id", model::jget(meta, "id"))])
+  let v = snapshots(r, q)
+  debug_assert(error(v) == "" && read(path) == "first", encode(v))
+  let list = items(snapshots(r, obj([("op", js("snapshots.list"))])))
+  debug_assert(list.length() == 2 && model::jstr(list[0], "kind") == "before_restore", "automatic snapshot")
+  let _ = io("remove", r+"/.bunker/snapshots/"+model::jstr(meta, "id")+"/profiles/角色.json", "")
+  let _ = io("write", path, "third")
+  debug_assert(error(snapshots(r, q)) != "" && read(path) == "third", "no partial restore")
+  let _ = io("remove", r, "")
 }
+
 test "config validation and backup" {
-  let r=fixture()
-  let p="SPT_Runtime/user/mods/Test/config.json"
-  let _=io("write",r+"/"+p,"{}")
-  let q=obj([("op",js("config.save")),("path",js(p)),("text",js("{\n?}"))])
-  debug_assert(model::str_contains(error(config(r,q)),"第 2 行") && read(r+"/"+p)=="{}","invalid")
-  put(q,"text",js("[]"))
-  debug_assert(error(config(r,q))=="" && read(r+"/"+p+".bak")=="{}","backup")
-  debug_assert(check_text("test.cfg","[Main]\nx=1")=="" && check_text("test.cfg","x=1")!="","cfg")
-  let _=io("remove",r,"")
+  let r = fixture()
+  let p = "SPT_Runtime/user/mods/Test/config.json"
+  let _ = io("write", r+"/"+p, "{}")
+  let q = obj([("op", js("config.save")), ("path", js(p)), ("text", js("{\n?}"))])
+  debug_assert(model::str_contains(error(config(r, q)), "第 2 行") && read(r+"/"+p) == "{}", "invalid")
+  put(q, "text", js("[]"))
+  debug_assert(error(config(r, q)) == "" && read(r+"/"+p+".bak") == "{}", "backup")
+  debug_assert(check_text("test.cfg", "[Main]\nx=1") == "" && check_text("test.cfg", "x=1") != "", "cfg")
+  let _ = io("remove", r, "")
 }
 
 test "adopt a paired mod, disable and enable, uninstall, preserve system plugins" {
-  let r=fixture()
-  let p=r+"/SPT_Runtime/user/mods/Demo/package.json"
-  let _=io("write",p,"{\"name\":\"Demo\",\"version\":\"1.2.3\",\"sptVersion\":\"~4.1\"}")
-  let _=io("write",r+"/BepInEx/plugins/SPT/a.dll","")
-  let xs=model::jarr(mod_list(r),"mods")
-  debug_assert(xs.length()==1 && model::jbool(xs[0],"server") && model::jbool(xs[0],"client"),encode(arr(xs)))
-  let q=obj([("op",js("mods.set_enabled")),("id",model::jget(xs[0],"id")),("enabled",jb(false))])
-  let first=manage(r,q)
-  debug_assert(error(first)=="" && !file(p),encode(first))
-  put(q,"enabled",jb(true))
-  debug_assert(error(manage(r,q))=="" && file(p),"restore disabled")
-  put(q,"op",js("mods.uninstall"))
-  debug_assert(error(manage(r,q))=="" && !file(p) && file(r+"/BepInEx/plugins/SPT/a.dll"),"uninstall")
-  let _=io("remove",r,"")
+  let r = fixture()
+  let p = r+"/SPT_Runtime/user/mods/Demo/package.json"
+  let _ = io("write", p, "{\"name\":\"Demo\",\"version\":\"1.2.3\",\"sptVersion\":\"~4.1\"}")
+  let _ = io("write", r+"/BepInEx/plugins/SPT/a.dll", "")
+  let xs = model::jarr(mod_list(r), "mods")
+  debug_assert(xs.length() == 1 && model::jbool(xs[0], "server") && model::jbool(xs[0], "client"), encode(arr(xs)))
+  let q = obj([("op", js("mods.set_enabled")), ("id", model::jget(xs[0], "id")), ("enabled", jb(false))])
+  let first = manage(r, q)
+  debug_assert(error(first) == "" && !file(p), encode(first))
+  put(q, "enabled", jb(true))
+  debug_assert(error(manage(r, q)) == "" && file(p), "restore disabled")
+  put(q, "op", js("mods.uninstall"))
+  debug_assert(error(manage(r, q)) == "" && !file(p) && file(r+"/BepInEx/plugins/SPT/a.dll"), "uninstall")
+  let _ = io("remove", r, "")
 }
+
 test "spt version and dependency cycle" {
-  debug_assert(compat("4.0.1","4.1.6")=="mismatch" && compat("4.1.5","4.1.6")=="ok","major.minor")
-  let a=obj([("id",js("a"))])
-  let b=obj([("id",js("b"))])
-  add_ref(a,"required_by",b);add_ref(b,"required_by",a)
-  let ids:Array[String]=[]
-  collect_ids([a,b],"a",true,ids)
-  debug_assert(ids.length()==2,"deduplicate")
+  debug_assert(compat("4.0.1", "4.1.6") == "mismatch" && compat("4.1.5", "4.1.6") == "ok", "major.minor")
+  let a = obj([("id", js("a"))])
+  let b = obj([("id", js("b"))])
+  add_ref(a, "required_by", b)
+  add_ref(b, "required_by", a)
+  let ids : Array[String] = []
+  collect_ids([a, b], "a", true, ids)
+  debug_assert(ids.length() == 2, "deduplicate")
 }
 
 test "platform paths, utf8 and milliseconds" {
-  debug_assert(!safe("../bad") && !safe("a/C:evil") && safe("中文/abc.json"),"safe paths")
-  debug_assert(parts("中文/abc","/")[0]=="中文","utf8")
-  debug_assert(stamp().length()==13,stamp())
+  debug_assert(!safe("../bad") && !safe("a/C:evil") && safe("中文/abc.json"), "safe paths")
+  debug_assert(parts("中文/abc", "/")[0] == "中文", "utf8")
+  debug_assert(stamp().length() == 13, stamp())
 }
 
 test "jsonc preserves string literals and accepts comments before a closing bracket" {
-  let text="{\"url\":\"https://a/,}\", // note\n \"x\":[1,/* trailing */],}"
-  debug_assert(check_text("a.jsonc",text)=="" && check_text("a.json",text)!="","json vs jsonc")
-  debug_assert(check_text("a.jsonc","{ /*")!="","missing terminator")
+  debug_assert(check_text("a.jsonc", "{,}") != "", "leading comma")
+  let text = "{\"url\":\"https://a/,}\", // note\n \"x\":[1,/* trailing */],}"
+  debug_assert(check_text("a.jsonc", text) == "" && check_text("a.json", text) != "", "json vs jsonc")
+  debug_assert(check_text("a.jsonc", "{ /*") != "", "missing terminator")
 }
+
 test "failed file move restores earlier moves" {
-  let root=fixture()
-  let p=root+"/EscapeFromTarkov.exe"
-  let e=move_group([(p,root+"/saved"),(root+"/absent",root+"/unused")])
-  debug_assert(e!="" && file(p) && !exists(root+"/saved"),"rolled back")
-  let _=io("remove",root,"")
+  let root = fixture()
+  let p = root+"/EscapeFromTarkov.exe"
+  let e = move_group([(p, root+"/saved"), (root+"/absent", root+"/unused")])
+  debug_assert(e != "" && file(p) && !exists(root+"/saved"), "rolled back")
+  let _ = io("remove", root, "")
+}
+
+test "UI can import a probed instance and read a legacy profile and snapshot" {
+  let root = fixture()
+  let e = engine(root)
+  let replies : Array[String] = []
+  let send = fn(text : String) { replies.push(text) }
+  let q = obj([("op", js("instances.probe")), ("path", js(root))])
+  handle(e, 1L, encode(q), Bytes::new(0), send)
+  let probe = model::Inst::from_json(model::jget(parse(replies[0]), "data"))
+  debug_assert(probe.valid && probe.name != "" && probe.profiles_dir == profiles_dir(root), "valid probe")
+  let old = "{\"info\":{\"id\":\"x\",\"username\":\"bear\"},\"characters\":{\"pmc\":{\"Info\":{\"Nickname\":\"白熊\",\"Level\":34},\"Inventory\":{\"items\":[{\"_tpl\":\"5449016a4bdc2d6f028b456f\",\"upd\":{\"StackObjectsCount\":31}}]}}}}"
+  let _ = io("write", profiles_dir(root)+"/x.json", old)
+  let c = model::Character::from_json(model::jarr(profiles(root), "characters")[0])
+  debug_assert(c.started && c.nickname == "白熊" && c.roubles == 31.0, "read character")
+  let d = root+"/.bunker/snapshots/20240101-120000-000"
+  let _ = io("write", d+"/meta.json", "{\"id\":\"20240101-120000-000\",\"note\":\"legacy\",\"created_at\":1704110400000,\"files\":[\"x.json\"],\"bytes\":12,\"kind\":\"manual\"}")
+  let _ = io("write", d+"/profiles/x.json", old)
+  let listed = items(snapshots(root, obj([("op", js("snapshots.list"))])))
+  let snap = model::Snap::from_json(listed[0])
+  debug_assert(snap.created_at == 1704110400000.0 && snap.files == 1, "legacy snapshot")
+  let _ = io("remove", root, "")
 }

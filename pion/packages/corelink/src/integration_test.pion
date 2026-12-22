@@ -3,75 +3,92 @@ import "model"
 
 // Run against a disposable fixture server/game pair, never an installed game.
 test "server loopback, zlib login, raw game args and graceful stop" {
-  let fake=string_of(get("test_env","BUNKER_TEST_FAKE",""))
-  if !test_path("windows",""){return};debug_assert(fake!="","fixture missing")
-  let root=fixture()
-  let exe=root+"/SPT_Runtime/SPT.Server.exe"
-  let game=root+"/EscapeFromTarkov.exe"
-  let _=io("remove",exe,"")
-  let _=io("remove",game,"")
-  debug_assert(error(io("copy",fake,exe))=="" && error(io("copy",fake,game))=="","fixture executables")
-  let _=save(root+"/SPT_Runtime/SPT_Data/configs/http.json",obj([("port",num(45984))]))
-  let e=engine(root)
-  let emit=fn(_:String){()}
-  let st=server(e,root,obj([("op",js("server.start"))]),emit)
-  debug_assert(model::jstr(st,"state")=="starting",encode(st))
-  while model::jstr(st,"state")=="starting"{event(e,parse(wait_event()),emit)}
-  let chars=remote(root,obj([("op",js("profiles.remote"))]))
-  let editions=remote(root,obj([("op",js("profiles.editions"))]))
-  let wrong=remote(root,obj([("username",js("nobody"))]))
-  let r=launch(e,root,obj([("username",js("bear"))]),false,emit)
-  let _=io("sleep","700","")
-  let args=read(root+"/game_args.txt")
-  let stopped=server(e,root,obj([("op",js("server.stop"))]),emit)
-  debug_assert(model::jstr(stopped,"state")=="stopped",encode(stopped))
-  debug_assert(model::jint(st,"warns")==1 && model::jint(st,"errors")==1,encode(st))
-  debug_assert(items(chars).length()==1 && model::jint(items(chars)[0],"level")==34,encode(chars))
-  debug_assert(model::jarr(editions,"editions").length()==2 && error(wrong)!="",encode(editions))
-  debug_assert(model::jstr(r,"token")=="6afeab5dc8ca1f0ed4b321be" && args==model::jstr(r,"args"),encode(r)+args)
-  let _=io("remove",root,"")
-}
-test "Windows CLR references, pairing and transitive disable" {
-  let d=string_of(get("test_env","BUNKER_FIXTURES",""))
-  if !test_path("windows",""){return};debug_assert(d!="","missing test directory")
-  let r=fixture()
-  let _=io("write",r+"/SPT_Runtime/SPT_Data/configs/core.json","{\"sptVersion\":\"4.1.6\"}")
-  for n in ["Toolkit.dll","Addon.dll"]{
-    let _=io("copy",d+"/"+n,r+"/BepInEx/plugins/"+n)
+  let fake = string_of(get("test_env", "BUNKER_TEST_FAKE", ""))
+  if !test_path("windows", "") {
+    return
   }
-  let raw=io("metadata",d+"/Toolkit.dll","")
-  debug_assert(model::jarr(model::jget(raw,"data"),"refs").length()>0,encode(raw))
-  let list=mod_list(r)
-  let tool=find_mod(model::jarr(list,"mods"),"u-toolkit")
-  debug_assert(model::jstr(tool,"dll_status")=="incompatible" && model::jarr(tool,"required_by").length()==1,encode(tool))
-  let changed=manage(r,obj([("op",js("mods.disable")),("ids",strs(["u-toolkit"])),("with_dependents",jb(true))]))
-  debug_assert(model::jarr(changed,"ids").length()==2 && !file(r+"/BepInEx/plugins/Addon.dll"),encode(changed))
-  let _=io("remove",r,"")
+  debug_assert(fake != "", "fixture missing")
+  let root = fixture()
+  let exe = root+"/SPT_Runtime/SPT.Server.exe"
+  let game = root+"/EscapeFromTarkov.exe"
+  let _ = io("remove", exe, "")
+  let _ = io("remove", game, "")
+  debug_assert(error(io("copy", fake, exe)) == "" && error(io("copy", fake, game)) == "", "fixture executables")
+  let _ = save(root+"/SPT_Runtime/SPT_Data/configs/http.json", obj([("port", num(45984))]))
+  let e = engine(root)
+  let emit = fn(_ : String) { () }
+  let st = server(e, root, obj([("op", js("server.start"))]), emit)
+  debug_assert(model::jstr(st, "state") == "starting", encode(st))
+  while model::jstr(st, "state") == "starting" { event(e, parse(wait_event()), emit) }
+  let chars = remote(root, obj([("op", js("profiles.remote"))]))
+  let editions = remote(root, obj([("op", js("profiles.editions"))]))
+  let wrong = remote(root, obj([("username", js("nobody"))]))
+  let r = launch(e, root, obj([("username", js("bear"))]), false, emit)
+  while model::jstr(e.games, encode(model::jget(r, "pid"))) != "" {
+    event(e, parse(wait_event()), emit)
+  }
+  let args = read(root+"/game_args.txt")
+  let stopped = server(e, root, obj([("op", js("server.stop"))]), emit)
+  debug_assert(model::jstr(stopped, "state") == "stopped", encode(stopped))
+  debug_assert(model::jint(st, "warns") == 1 && model::jint(st, "errors") == 1, encode(st))
+  debug_assert(items(chars).length() == 1 && model::jint(items(chars)[0], "level") == 34, encode(chars))
+  debug_assert(model::jarr(editions, "editions").length() == 2 && error(wrong) != "", encode(editions))
+  debug_assert(model::jstr(r, "token") == "6afeab5dc8ca1f0ed4b321be" && args == model::jstr(r, "args"), encode(r)+args)
+  let _ = io("remove", root, "")
 }
+
+test "Windows CLR references, pairing and transitive disable" {
+  let d = string_of(get("test_env", "BUNKER_FIXTURES", ""))
+  if !test_path("windows", "") {
+    return
+  }
+  debug_assert(d != "", "missing test directory")
+  let r = fixture()
+  let _ = io("write", r+"/SPT_Runtime/SPT_Data/configs/core.json", "{\"sptVersion\":\"4.1.6\"}")
+  for n in ["Toolkit.dll", "Addon.dll"] {
+    let _ = io("copy", d+"/"+n, r+"/BepInEx/plugins/"+n)
+  }
+  let raw = io("metadata", d+"/Toolkit.dll", "")
+  debug_assert(model::jarr(model::jget(raw, "data"), "refs").length() > 0, encode(raw))
+  let list = mod_list(r)
+  let tool = find_mod(model::jarr(list, "mods"), "u-toolkit")
+  debug_assert(model::jstr(tool, "dll_status") == "incompatible" && model::jarr(tool, "required_by").length() == 1, encode(tool))
+  let changed = manage(r, obj([("op", js("mods.disable")), ("ids", strs(["u-toolkit"])), ("with_dependents", jb(true))]))
+  debug_assert(model::jarr(changed, "ids").length() == 2 && !file(r+"/BepInEx/plugins/Addon.dll"), encode(changed))
+  let _ = io("remove", r, "")
+}
+
 test "Windows ZIP and 7z staging match previous 4.0 to 4.1 fixtures" {
-  let d=string_of(get("test_env","BUNKER_FIXTURES",""))
-  if !test_path("windows",""){return};debug_assert(d!="","missing test directory")
-  for suffix in ["zip","7z"]{
-    let root=fixture()
-    let q=obj([("op",js("mods.plan_file")),("path",js(d+"/Tyfon-UIFixes-6.0.4."+suffix))])
-    let p=plan_mod(root,q,Bytes::new(0))
-    debug_assert(model::jbool(p,"adapted") && model::jint(p,"files")==3 && model::jstr(p,"version")=="6.0.4",encode(p))
-    let dest=root+"/BepInEx/plugins/Tyfon.UIFixes.dll"
-    let _=io("write",dest,"manual")
-    let req=obj([("op",js("mods.install")),("plan",model::jget(p,"id"))])
-    debug_assert(error(install(root,req))!="" && read(dest)=="manual","refuse conflict")
-    put(req,"overwrite",jb(true))
-    let done=install(root,req)
-    debug_assert(file(root+"/SPT_Runtime/user/mods/UIFixes/config/config.json") && model::jarr(model::jget(done,"manifest"),"files").length()==3,encode(done))
-    let next=plan_mod(root,q,Bytes::new(0))
-    debug_assert(model::jstr(next,"replaces")!="" && model::jarr(next,"conflicts").length()==0,encode(next))
-    let _=io("remove",root,"")
-}}
+  let d = string_of(get("test_env", "BUNKER_FIXTURES", ""))
+  if !test_path("windows", "") {
+    return
+  }
+  debug_assert(d != "", "missing test directory")
+  for suffix in ["zip", "7z"] {
+    let root = fixture()
+    let q = obj([("op", js("mods.plan_file")), ("path", js(d+"/Tyfon-UIFixes-6.0.4."+suffix))])
+    let p = plan_mod(root, q, Bytes::new(0))
+    debug_assert(model::jbool(p, "adapted") && model::jint(p, "files") == 3 && model::jstr(p, "version") == "6.0.4", encode(p))
+    let dest = root+"/BepInEx/plugins/Tyfon.UIFixes.dll"
+    let _ = io("write", dest, "manual")
+    let req = obj([("op", js("mods.install")), ("plan", model::jget(p, "id"))])
+    debug_assert(error(install(root, req)) != "" && read(dest) == "manual", "refuse conflict")
+    put(req, "overwrite", jb(true))
+    let done = install(root, req)
+    debug_assert(file(root+"/SPT_Runtime/user/mods/UIFixes/config/config.json") && model::jarr(model::jget(done, "manifest"), "files").length() == 3, encode(done))
+    let next = plan_mod(root, q, Bytes::new(0))
+    debug_assert(model::jstr(next, "replaces") != "" && model::jarr(next, "conflicts").length() == 0, encode(next))
+    let _ = io("remove", root, "")
+  } }
+
 test "release matching skips incompatible assets and handles tag versions" {
-  let assets:Array[hostapi::JsonValue]=[]
-  for n in ["Demo-SPT4.0.zip","Demo-SPT4.1.7z"]{assets.push(obj([("name",js(n)),("browser_download_url",js("https://github.com/o/r/"+n))]))}
-  let rels=[obj([("tag_name",js("v1.2.3")),("assets",arr(assets))])]
-  let rel=pick_release(rels,"4.1.6","")
-  debug_assert(model::jstr(rel,"asset")=="Demo-SPT4.1.7z" && model::jstr(rel,"version")=="1.2.3",encode(rel))
-  debug_assert(error(pick_release(rels,"3.11",""))!="","no match")
+  let assets : Array[hostapi::JsonValue] = []
+  for n in ["Demo-SPT4.0.zip", "Demo-SPT4.1.7z"] { assets.push(obj([
+    ("name", js(n)),
+    ("browser_download_url", js("https://github.com/o/r/"+n))
+  ])) }
+  let rels = [obj([("tag_name", js("v1.2.3")), ("assets", arr(assets))])]
+  let rel = pick_release(rels, "4.1.6", "")
+  debug_assert(model::jstr(rel, "asset") == "Demo-SPT4.1.7z" && model::jstr(rel, "version") == "1.2.3", encode(rel))
+  debug_assert(error(pick_release(rels, "3.11", "")) != "", "no match")
 }

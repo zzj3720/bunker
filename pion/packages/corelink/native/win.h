@@ -299,9 +299,15 @@ static json spawn_child(string exe, json options) {
   auto proc = pi.hProcess;
   int port = options.value("port", 0);
   thread([pid, proc, port]() {
+    auto start = GetTickCount64();
+    bool warned = false;
     if (port)
       while (WaitForSingleObject(proc, 200) == WAIT_TIMEOUT) {
         try {
+          if (!warned && GetTickCount64() - start >= 240000) {
+            bus.post({{"pid", pid}, {"timeout", true}});
+            warned = true;
+          }
           if (listening(port)) {
             bus.post({{"pid", pid}, {"ready", true}});
             break;

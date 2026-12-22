@@ -1,204 +1,340 @@
 import "hostapi"
 import "model"
 
-fn key(name:String)->String {
-  let s=model::str_lower(name)
-  let mut result=""
-  let mut word=""
-  for i in 0..<(s.length()+1){
-    let n=if i==s.length(){0}else{s.code_unit_at(i)}
-    if (n>=97 && n<=122)||(n>=48 && n<=57){word+=s.slice(i,i+1);continue}
-    if !has(["dll","server","servermod","client","backend","plugin","plugins","mod","spt","bepinex"],word){
-      for suffix in ["servermod","server","client","backend","plugin"]{
-        if ends(word,suffix)&&word.length()>suffix.length()+2{word=word.slice(0,word.length()-suffix.length())}
-      }
-      result+=word
+fn key(name : String) -> String {
+  let s = model::str_lower(name)
+  let mut result = ""
+  let mut word = ""
+  for i in 0..<(s.length()+1) {
+    let n = if i == s.length() { 0 } else { s.code_unit_at(i) }
+    if (n >= 97 && n <= 122) || (n >= 48 && n <= 57) {
+      word += s.slice(i, i+1)
+      continue
     }
-    word=""
+    if !has(["dll", "server", "servermod", "client", "backend", "plugin", "plugins", "mod", "spt", "bepinex"], word) {
+      for suffix in ["servermod", "server", "client", "backend", "plugin"] {
+        if ends(word, suffix) && word.length() > suffix.length()+2 {
+          word = word.slice(0, word.length()-suffix.length())
+        }
+      }
+      result += word
+    }
+    word = ""
   }
   result
 }
-fn paired(a:String,b:String)->Bool {
-  let x=key(a)
-  let y=key(b)
-  if x.length()<4 || y.length()<4{x!="" && x==y}else{model::str_contains(x,y)||model::str_contains(y,x)}
+
+fn paired(a : String, b : String) -> Bool {
+  let x = key(a)
+  let y = key(b)
+  if x.length() < 4 || y.length() < 4 {
+    x != "" && x == y
+  } else {
+    model::str_contains(x, y) || model::str_contains(y, x)
+  }
 }
-fn semver(s:String)->Int {
-  let mut total=0
-  let mut value=0
-  let mut started=false
-  let mut n=0
-  for i in 0..<s.length(){
-    let c=s.code_unit_at(i)
-    if c>=48 && c<=57{started=true;if value<100{value=value*10+c-48}}else{
-      if !started{continue}
-      if c!=46 || n==2{break}
-      total=total*1000+value;value=0;n+=1
-  }}
-  if !started{return -1}
-  total=total*1000+value
-  while n<2 {total*=1000;n+=1}
+
+fn semver(s : String) -> Int {
+  let mut total = 0
+  let mut value = 0
+  let mut started = false
+  let mut n = 0
+  for i in 0..<s.length() {
+    let c = s.code_unit_at(i)
+    if c >= 48 && c <= 57 {
+      started = true
+      if value < 100 {
+        value = value*10+c-48
+      }
+    } else {
+      if !started { continue }
+      if c != 46 || n == 2 { break }
+      total = total*1000+value
+      value = 0
+      n += 1
+    } }
+  if !started { return -1 }
+  total = total*1000+value
+  while n < 2 {
+    total *= 1000
+    n += 1
+  }
   total
 }
-fn compat(range:String,v:String)->String {
-  let x=semver(range)
-  let y=semver(v)
-  if x<0 || y<0{return "unknown"}
-  let yes=if starts(range,">="){y>=x}else{if starts(range,"^"){x/1000000==y/1000000 && y>=x}else{x/1000==y/1000}}
-  if yes{"ok"}else{"mismatch"}
+
+fn compat(range : String, v : String) -> String {
+  let x = semver(range)
+  let y = semver(v)
+  if x < 0 || y < 0 { return "unknown" }
+  let yes = if starts(range, ">=") {
+    y >= x
+  } else {
+    if starts(range, "^") {
+      x/1000000 == y/1000000 && y >= x
+    } else {
+      x/1000 == y/1000
+    }
+  }
+  if yes { "ok" } else { "mismatch" }
 }
-fn find_mod(xs:Array[hostapi::JsonValue],id:String)->hostapi::JsonValue {for m in xs{if model::jstr(m,"id")==id{return m}};hostapi::JsonValue::JNull}
-fn manifest(root:String,id:String)->String {root+"/.bunker/manifests/"+id+".json"}
-fn location(root:String,m:hostapi::JsonValue)->String {if model::jbool(m,"enabled"){root+"/"}else{root+"/.bunker/disabled/"+model::jstr(m,"id")+"/"}}
-fn valid_root(rel:String,base:String)->Bool {
-  if !safe(rel){return false}
-  for d in [base,"BepInEx/plugins/","BepInEx/patchers/","BepInEx/config/"]{
-    if starts(rel,d){
-      let n=rel.slice(d.length(),rel.length())
-      return leaf(n) && (d==base || plugin(n,d=="BepInEx/patchers/"))
-  }}
+
+fn find_mod(xs : Array[hostapi::JsonValue], id : String) -> hostapi::JsonValue {
+  for m in xs {
+    if model::jstr(m, "id") == id {
+      return m
+    }
+  }
+  hostapi::JsonValue::JNull
+}
+
+fn manifest(root : String, id : String) -> String { root+"/.bunker/manifests/"+id+".json" }
+
+fn location(root : String, m : hostapi::JsonValue) -> String {
+  if model::jbool(m, "enabled") {
+    root+"/"
+  } else {
+    root+"/.bunker/disabled/"+model::jstr(m, "id")+"/"
+  }
+}
+
+fn valid_root(rel : String, base : String) -> Bool {
+  if !safe(rel) { return false }
+  for d in [base, "BepInEx/plugins/", "BepInEx/patchers/", "BepInEx/config/"] {
+    if starts(rel, d) {
+      let n = rel.slice(d.length(), rel.length())
+      return leaf(n) && (d == base || plugin(n, d == "BepInEx/patchers/"))
+    } }
   false
 }
-fn discover(root:String)->Array[hostapi::JsonValue] {
-  let base=prefix(root)+"user/mods/"
-  let xs:Array[hostapi::JsonValue]=[]
-  let owned:Array[String]=[]
-  for name in ls(root+"/.bunker/manifests"){
-    if !ends(name,".json"){continue}
-    let m=load(root+"/.bunker/manifests/"+name)
-    let id=model::jstr(m,"id")
-    if !leaf(id) || id+".json"!=name{continue}
-    if model::jget(m,"enabled") is hostapi::JsonValue::JNull{put(m,"enabled",jb(true))}
-    put(m,"managed",jb(true))
+
+fn discover(root : String) -> Array[hostapi::JsonValue] {
+  let base = prefix(root)+"user/mods/"
+  let xs : Array[hostapi::JsonValue] = []
+  let owned : Array[String] = []
+  for name in ls(root+"/.bunker/manifests") {
+    if !ends(name, ".json") { continue }
+    let m = load(root+"/.bunker/manifests/"+name)
+    let id = model::jstr(m, "id")
+    if !leaf(id) || id+".json" != name { continue }
+    if model::jget(m, "enabled") is hostapi::JsonValue::JNull { put(m, "enabled", jb(true)) }
+    put(m, "managed", jb(true))
     xs.push(m)
-    for r in model::jstrings(model::jarr(m,"roots")){owned.push(model::str_lower(r))}
+    for r in model::jstrings(model::jarr(m, "roots")) { owned.push(model::str_lower(r)) }
   }
-  for d in [base,"BepInEx/plugins/","BepInEx/patchers/"]{
-    for name in ls(root+"/"+d){
-      let rel=d+name
-      if !valid_root(rel,base) || has(owned,model::str_lower(rel)) || (!dir(root+"/"+rel) && (d==base || !ends(model::str_lower(name),".dll"))){continue}
-      let mut attached=false
-      if d!=base{
-        for m in xs{
-          if paired(model::jstr(m,"name"),name) && (!model::jbool(m,"managed") || d=="BepInEx/patchers/"){
-            let roots=model::jarr(m,"roots")
-            roots.push(js(rel));put(m,"roots",arr(roots));attached=true;break
+  for d in [base, "BepInEx/plugins/", "BepInEx/patchers/"] {
+    for name in ls(root+"/"+d) {
+      let rel = d+name
+      if !valid_root(rel, base) || has(owned, model::str_lower(rel)) || (!dir(root+"/"+rel) && (d == base || !ends(model::str_lower(name), ".dll"))) {
+        continue
+      }
+      let mut attached = false
+      if d != base {
+        for m in xs {
+          if paired(model::jstr(m, "name"), name) && (!model::jbool(m, "managed") || d == "BepInEx/patchers/") {
+            let roots = model::jarr(m, "roots")
+            roots.push(js(rel))
+            put(m, "roots", arr(roots))
+            attached = true
+            break
           }
-      }}
-      if attached{continue}
-      let baseid="u-"+fallback(key(name),"mod")
-      let mut id=baseid
-      let mut n=1
-      while model::jstr(find_mod(xs,id),"id")!=""{n+=1;id=baseid+"-\{n}"}
-      let title=if ends(model::str_lower(name),".dll"){name.slice(0,name.length()-4)}else{name}
-      xs.push(obj([("id",js(id)),("name",js(title)),("enabled",jb(true)),("managed",jb(false)),("source",obj([("kind",js("adopted"))])),("roots",strs([rel]))]))
-  }}
+        } }
+      if attached { continue }
+      let baseid = "u-"+fallback(key(name), "mod")
+      let mut id = baseid
+      let mut n = 1
+      while model::jstr(find_mod(xs, id), "id") != "" {
+        n += 1
+        id = baseid+"-\{n}"
+      }
+      let title = if ends(model::str_lower(name), ".dll") {
+        name.slice(0, name.length()-4)
+      } else {
+        name
+      }
+      xs.push(obj([
+        ("id", js(id)),
+        ("name", js(title)),
+        ("enabled", jb(true)),
+        ("managed", jb(false)),
+        ("source", obj([
+          ("kind", js("adopted"))
+        ])),
+        ("roots", strs([rel]))
+      ]))
+    } }
   xs
 }
-fn count_text(v:hostapi::JsonValue,depth:Int)->Int {
-  if depth>24{return 0}
-  let mut n=0
+
+fn count_text(v : hostapi::JsonValue, depth : Int) -> Int {
+  if depth > 24 { return 0 }
+  let mut n = 0
   match v {
-    hostapi::JsonValue::JString(_)=>return 1
-    hostapi::JsonValue::JObject(m)=>{for k in m.keys(){n+=count_text(model::jget(v,k),depth+1)}}
-    hostapi::JsonValue::JArray(a)=>{for x in a{n+=count_text(x,depth+1)}}
-    _=>()
+    hostapi::JsonValue::JString(_) => return 1
+    hostapi::JsonValue::JObject(m) => {
+      for k in m.keys() {
+        n += count_text(model::jget(v, k), depth+1)
+      }
+    }
+    hostapi::JsonValue::JArray(a) => { for x in a { n += count_text(x, depth+1) } }
+    _ => ()
   }
   n
 }
-fn localized(v:hostapi::JsonValue,counts:hostapi::JsonValue,depth:Int)->Unit {
-  if depth>18{return}
-  match v{
-    hostapi::JsonValue::JObject(m)=>{for k in m.keys(){
-      let lang=model::str_lower(k)
-      if has(["ch","en","de","ge","fr","ru","es","kr","jp","pl"],lang){
-        put(counts,lang,num(model::jint(counts,lang)+count_text(model::jget(v,k),0)))
-      }else{localized(model::jget(v,k),counts,depth+1)}
-    }}
-    hostapi::JsonValue::JArray(a)=>{for x in a{localized(x,counts,depth+1)}}
-    _=>()
+
+fn localized(v : hostapi::JsonValue, counts : hostapi::JsonValue, depth : Int) -> Unit {
+  if depth > 18 { return }
+  match v {
+    hostapi::JsonValue::JObject(m) => { for k in m.keys() {
+      let lang = model::str_lower(k)
+      if has(["ch", "en", "de", "ge", "fr", "ru", "es", "kr", "jp", "pl"], lang) {
+        put(counts, lang, num(model::jint(counts, lang)+count_text(model::jget(v, k), 0)))
+      } else { localized(model::jget(v, k), counts, depth+1) }
+    } }
+    hostapi::JsonValue::JArray(a) => { for x in a { localized(x, counts, depth+1) } }
+    _ => ()
   }
 }
-fn inspect_mod(root:String,m:hostapi::JsonValue,v:String)->Unit {
-  let source=model::jget(m,"source")
-  put(m,"source_url",model::jget(source,"url"));put(m,"source_kind",model::jget(source,"kind"))
-  if model::jstr(source,"kind")=="github"{put(m,"fix_url",model::jget(source,"url"))}else{if key(model::jstr(m,"name"))=="unitytoolkit"{put(m,"fix_url",js("https://github.com/Tylevo/UnityToolkit-New"))}}
-  let bad:Array[hostapi::JsonValue]=[]
-  let ids:Array[String]=[]
-  let needs:Array[String]=[]
-  let counts=ok()
-  let mut status="unknown"
-  for rel in model::jstrings(model::jarr(m,"roots")){
-    if !valid_root(rel,prefix(root)+"user/mods/"){continue}
-    let path=location(root,m)+rel
-    let server=model::str_contains(rel,"user/mods/")
-    if server{
-      put(m,"server",jb(true))
-      let pkg=load(path+"/package.json")
-      for k in ["version","name","author"]{if model::jstr(pkg,k)!=""{put(m,k,model::jget(pkg,k))}}
-      put(m,"spt_range",model::jget(pkg,"sptVersion"))
-      put(m,"compat",js(compat(model::jstr(pkg,"sptVersion"),v)))
-    }else{if !starts(rel,"BepInEx/config/"){put(m,"client",jb(true))}}
-    let files=if file(path){[""]}else{tree(path)}
-    for f in files{
-      let full=if f==""{path}else{path+"/"+f}
-      let name=model::str_lower(model::str_basename(full))
-      if server && ends(name,".json") && name!="package.json"{
-        let lang=name.slice(0,name.length()-5)
-        if has(["ch","en","de","ge","fr","ru","es","kr","jp","pl"],lang){put(counts,lang,num(model::jint(counts,lang)+count_text(load(full),0)))}else{if model::jint(io("size",full,""),"data")<4194304{localized(load(full),counts,0)}}
+
+fn inspect_mod(root : String, m : hostapi::JsonValue, v : String) -> Unit {
+  let source = model::jget(m, "source")
+  put(m, "source_url", model::jget(source, "url"))
+  put(m, "source_kind", model::jget(source, "kind"))
+  if model::jstr(source, "kind") == "github" {
+    put(m, "fix_url", model::jget(source, "url"))
+  } else {
+    if key(model::jstr(m, "name")) == "unitytoolkit" {
+      put(m, "fix_url", js("https://github.com/Tylevo/UnityToolkit-New"))
+    }
+  }
+  let bad : Array[hostapi::JsonValue] = []
+  let ids : Array[String] = []
+  let needs : Array[String] = []
+  let counts = ok()
+  let mut status = "unknown"
+  for rel in model::jstrings(model::jarr(m, "roots")) {
+    if !valid_root(rel, prefix(root)+"user/mods/") { continue }
+    let path = location(root, m)+rel
+    let server = model::str_contains(rel, "user/mods/")
+    if server {
+      put(m, "server", jb(true))
+      let pkg = load(path+"/package.json")
+      for k in ["version", "name", "author"] { if model::jstr(pkg, k) != "" { put(m, k, model::jget(pkg, k)) } }
+      put(m, "spt_range", model::jget(pkg, "sptVersion"))
+      put(m, "compat", js(compat(model::jstr(pkg, "sptVersion"), v)))
+    } else { if !starts(rel, "BepInEx/config/") { put(m, "client", jb(true)) } }
+    let files = if file(path) { [""] } else { tree(path) }
+    for f in files {
+      let full = if f == "" { path } else { path+"/"+f }
+      let name = model::str_lower(model::str_basename(full))
+      if server && ends(name, ".json") && name != "package.json" {
+        let lang = name.slice(0, name.length()-5)
+        if has(["ch", "en", "de", "ge", "fr", "ru", "es", "kr", "jp", "pl"], lang) {
+          put(counts, lang, num(model::jint(counts, lang)+count_text(load(full), 0)))
+        } else {
+          if model::jint(io("size", full, ""), "data") < 4194304 {
+            localized(load(full), counts, 0)
+          }
+        }
       }
-      if !ends(name,".dll"){continue}
-      if model::jstr(m,"version")==""{put(m,"version",js(version(full)))}
-      if server || !model::jbool(m,"enabled"){continue}
-      let meta=get("metadata",full,"")
-      for id in model::jstrings(model::jarr(meta,"ids")){ids.push(model::str_lower(id))}
-      for dep in model::jstrings(model::jarr(meta,"deps")){needs.push(model::str_lower(dep))}
-      let mut built=""
-      for ref in model::jarr(meta,"refs"){
-        let assembly=model::str_lower(model::jstr(ref,"name"))
+      if !ends(name, ".dll") { continue }
+      if model::jstr(m, "version") == "" { put(m, "version", js(version(full))) }
+      if server || !model::jbool(m, "enabled") { continue }
+      let meta = get("metadata", full, "")
+      for id in model::jstrings(model::jarr(meta, "ids")) { ids.push(model::str_lower(id)) }
+      for dep in model::jstrings(model::jarr(meta, "deps")) { needs.push(model::str_lower(dep)) }
+      let mut built = ""
+      for ref in model::jarr(meta, "refs") {
+        let assembly = model::str_lower(model::jstr(ref, "name"))
         needs.push(assembly)
-        if starts(assembly,"spt-")||starts(assembly,"aki-"){
-          let ver=model::jstr(ref,"version")
-          if semver(ver)>=3000000 && semver(ver)>semver(built){built=ver}else{if starts(assembly,"aki-") && built=="" && semver(v)>=3010000{built="3.9.0"}}
-      }}
-      if built!="" && v!=""{
-        if compat(built,v)=="mismatch"{
-          status="incompatible"
-          bad.push(obj([("path",js(full)),("shown",js(model::str_basename(full))),("built_for",js(built))]))
-          put(m,"built_for",js(built))
-        }else{if status!="incompatible"{status="compatible";put(m,"built_for",js(built))}}
+        if starts(assembly, "spt-") || starts(assembly, "aki-") {
+          let ver = model::jstr(ref, "version")
+          if semver(ver) >= 3000000 && semver(ver) > semver(built) {
+            built = ver
+          } else {
+            if starts(assembly, "aki-") && built == "" && semver(v) >= 3010000 {
+              built = "3.9.0"
+            }
+          }
+        } }
+      if built != "" && v != "" {
+        if compat(built, v) == "mismatch" {
+          status = "incompatible"
+          bad.push(obj([("path", js(full)), ("shown", js(model::str_basename(full))), ("built_for", js(built))]))
+          put(m, "built_for", js(built))
+        } else {
+          if status != "incompatible" {
+            status = "compatible"
+            put(m, "built_for", js(built))
+          }
+        }
       }
-  }}
-  let ch=model::jint(counts,"ch")
-  let mut other=0
-  for lang in ["en","de","ge","fr","ru","es","kr","jp","pl"]{if model::jint(counts,lang)>other{other=model::jint(counts,lang)}}
-  put(m,"loc",obj([("ch",num(ch)),("other",num(other)),("status",js(if ch+other==0{"na"}else{if ch>=other{"full"}else{if ch==0{"none"}else{"partial"}}}))]))
-  put(m,"dll_status",js(status));put(m,"bad_dlls",arr(bad));put(m,"identities",strs(ids));put(m,"needs",strs(needs))
+    } }
+  let ch = model::jint(counts, "ch")
+  let mut other = 0
+  for lang in ["en", "de", "ge", "fr", "ru", "es", "kr", "jp", "pl"] {
+    if model::jint(counts, lang) > other {
+      other = model::jint(counts, lang)
+    }
+  }
+  put(m, "loc", obj([
+    ("ch", num(ch)),
+    ("other", num(other)),
+    ("status", js(if ch+other == 0 {
+      "na"
+    } else {
+      if ch >= other {
+        "full"
+      } else {
+        if ch == 0 {
+          "none"
+        } else {
+          "partial"
+        }
+      }
+    }))
+  ]))
+  put(m, "dll_status", js(status))
+  put(m, "bad_dlls", arr(bad))
+  put(m, "identities", strs(ids))
+  put(m, "needs", strs(needs))
 }
-fn modref(m:hostapi::JsonValue)->hostapi::JsonValue {obj([("id",model::jget(m,"id")),("name",model::jget(m,"name"))])}
-fn add_ref(m:hostapi::JsonValue,k:String,x:hostapi::JsonValue)->Unit {let a=model::jarr(m,k);a.push(modref(x));put(m,k,arr(a))}
-fn mod_list(root:String)->hostapi::JsonValue {
-  let xs=discover(root)
-  let v=spt_version(root)
-  let out=obj([("mods",arr(xs))])
-  for m in xs{
-    inspect_mod(root,m,v)
-    for k in ["enabled","server","client","incompatible","localized","content"]{
-      let yes=match k{
-        "incompatible"=>model::jstr(m,"dll_status")=="incompatible"
-        "localized"=>model::jstr(model::jget(m,"loc"),"status")=="full"
-        "content"=>model::jstr(model::jget(m,"loc"),"status")!="na"
-        _=>model::jbool(m,"enabled") && model::jbool(m,k)
+
+fn modref(m : hostapi::JsonValue) -> hostapi::JsonValue {
+  obj([("id", model::jget(m, "id")), ("name", model::jget(m, "name"))])
+}
+
+fn add_ref(m : hostapi::JsonValue, k : String, x : hostapi::JsonValue) -> Unit {
+  let a = model::jarr(m, k)
+  a.push(modref(x))
+  put(m, k, arr(a))
+}
+
+fn mod_list(root : String) -> hostapi::JsonValue {
+  let xs = discover(root)
+  let v = spt_version(root)
+  let out = obj([("mods", arr(xs))])
+  for m in xs {
+    inspect_mod(root, m, v)
+    for k in ["enabled", "server", "client", "incompatible", "localized", "content"] {
+      let yes = match k {
+        "incompatible" => model::jstr(m, "dll_status") == "incompatible"
+        "localized" => model::jstr(model::jget(m, "loc"), "status") == "full"
+        "content" => model::jstr(model::jget(m, "loc"), "status") != "na"
+        _ => model::jbool(m, "enabled") && model::jbool(m, k)
       }
-      if yes{put(out,k,num(model::jint(out,k)+1))}
-  }}
-  for m in xs{
-    let needs=model::jstrings(model::jarr(m,"needs"))
-    if needs.length()==0{continue}
-    for other in xs{
-      if model::jstr(m,"id")==model::jstr(other,"id"){continue}
-      for id in model::jstrings(model::jarr(other,"identities")){
-        if has(needs,id){add_ref(m,"requires",other);add_ref(other,"required_by",m);break}
-  }}}
+      if yes { put(out, k, num(model::jint(out, k)+1)) }
+    } }
+  for m in xs {
+    let needs = model::jstrings(model::jarr(m, "needs"))
+    if needs.length() == 0 { continue }
+    for other in xs {
+      if model::jstr(m, "id") == model::jstr(other, "id") { continue }
+      for id in model::jstrings(model::jarr(other, "identities")) {
+        if has(needs, id) {
+          add_ref(m, "requires", other)
+          add_ref(other, "required_by", m)
+          break
+        }
+      } } }
   out
 }

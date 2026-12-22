@@ -1,123 +1,205 @@
 import "hostapi"
 import "model"
 
-fn prefix(root:String)->String {
-  for d in ["SPT_Runtime/","SPT/",""] {if file(root+"/"+d+"SPT.Server.exe"){return d}}
-  for d in ["SPT_Runtime/","SPT/"] {if dir(root+"/"+d){return d}}
+fn prefix(root : String) -> String {
+  for d in ["SPT_Runtime/", "SPT/", ""] { if file(root+"/"+d+"SPT.Server.exe") { return d } }
+  for d in ["SPT_Runtime/", "SPT/"] { if dir(root+"/"+d) { return d } }
   ""
 }
-fn setting(root:String,name:String)->hostapi::JsonValue {
-  let base=root+"/"+prefix(root)+"SPT_Data/"
-  for d in ["configs/","Server/configs/"] {let p=base+d+name+".json";if file(p){return load(p)}}
+
+fn setting(root : String, name : String) -> hostapi::JsonValue {
+  let base = root+"/"+prefix(root)+"SPT_Data/"
+  for d in ["configs/", "Server/configs/"] {
+    let p = base+d+name+".json"
+    if file(p) {
+      return load(p)
+    }
+  }
   hostapi::JsonValue::JNull
 }
-fn port(root:String)->Int {let n=model::jint(setting(root,"http"),"port");if n>0 && n<=65535 {n}else{6969}}
-fn version(path:String)->String {string_of(get("version",path,""))}
-fn spt_version(root:String)->String {
-  let s=version(root+"/"+prefix(root)+"SPT.Server.exe")
-  if s=="" || starts(s,"0.0.0"){model::jstr(setting(root,"core"),"sptVersion")}else{s}
-}
-fn plugin(name:String,patch:Bool)->Bool {
-  let n=model::str_lower(name)
-  let k=if ends(n,".dll"){n.slice(0,n.length()-4)}else{n}
-  k!="spt" && (if patch{k!="spt-prepatch" && k!="fixplugintypesserialization"}else{k!="configurationmanager"})
-}
-fn valid(root:String)->Bool {file(root+"/EscapeFromTarkov.exe") && file(root+"/"+prefix(root)+"SPT.Server.exe")}
-fn detect(root:String)->hostapi::JsonValue {
-  let rel=prefix(root)
-  let base=root+"/"+rel
-  let exe=base+"SPT.Server.exe"
-  let game=root+"/EscapeFromTarkov.exe"
-  let bep=root+"/BepInEx/"
-  let problems:Array[String]=[]
-  let has_bep=dir(bep+"core") || dir(bep+"plugins")
-  if !dir(root){problems.push("目录不存在")}else{
-    if !file(game){problems.push("没有找到 EscapeFromTarkov.exe")}
-    if !file(exe){problems.push("没有找到 SPT.Server.exe")}
-    if !has_bep{problems.push("没有找到 BepInEx")}
+
+fn port(root : String) -> Int {
+  let n = model::jint(setting(root, "http"), "port")
+  if n > 0 && n <= 65535 {
+    n
+  } else {
+    6969
   }
-  let mut server=0
-  let mut client=0
-  let mut profiles=0
-  for n in ls(base+"user/mods"){if dir(base+"user/mods/"+n){server+=1}}
-  for n in ls(bep+"plugins"){if plugin(n,false) && (dir(bep+"plugins/"+n)||ends(model::str_lower(n),".dll")){client+=1}}
-  for n in ls(base+"user/profiles"){if ends(n,".json"){profiles+=1}}
-  let layout=if rel=="" {"root"}else{if rel=="SPT/" {"spt"}else{"spt_runtime"}}
-  obj([("root",js(root)),("layout",js(layout)),("server_rel",js(if rel==""{""}else{rel.slice(0,rel.length()-1)})),("server_exe",js(exe)),("has_server",jb(file(exe))),("has_game",jb(file(game))),("has_bepinex",jb(has_bep)),("port",num(port(root))),("spt_version",js(spt_version(root))),("eft_version",js(version(game))),("bepinex_version",js(version(bep+"core/BepInEx.dll"))),("problems",strs(problems)),("profiles",num(profiles)),("server_mods",num(server)),("client_mods",num(client))])
 }
-fn entry(path:String,name:String)->hostapi::JsonValue {
-  let v=spt_version(path)
-  obj([("path",js(path)),("added_at",now()),("name",js(fallback(name,if v==""{model::str_basename(path)}else{"SPT "+v})))])
+
+fn version(path : String) -> String { string_of(get("version", path, "")) }
+
+fn spt_version(root : String) -> String {
+  let s = version(root+"/"+prefix(root)+"SPT.Server.exe")
+  if s == "" || starts(s, "0.0.0") { model::jstr(setting(root, "core"), "sptVersion") } else { s }
 }
-fn scan()->Array[String] {
-  let paths:Array[String]=[]
-  for drive in ["C","D","E","F","G","H"]{
-    for folder in ["Games","SPT","SPTarkov","Program Files (x86)\\Games"]{
-      let base=drive+":\\"+folder
-      if dir(base){
-        if valid(base){paths.push(base)}
-        for n in ls(base){let p=base+"\\"+n;if valid(p){paths.push(p)}}
+
+fn plugin(name : String, patch : Bool) -> Bool {
+  let n = model::str_lower(name)
+  let k = if ends(n, ".dll") { n.slice(0, n.length()-4) } else { n }
+  k != "spt" && (if patch { k != "spt-prepatch" && k != "fixplugintypesserialization" } else { k != "configurationmanager" })
+}
+
+fn valid(root : String) -> Bool { file(root+"/EscapeFromTarkov.exe") && file(root+"/"+prefix(root)+"SPT.Server.exe") }
+
+fn detect(root : String) -> hostapi::JsonValue {
+  let rel = prefix(root)
+  let base = root+"/"+rel
+  let exe = base+"SPT.Server.exe"
+  let game = root+"/EscapeFromTarkov.exe"
+  let bep = root+"/BepInEx/"
+  let problems : Array[String] = []
+  let has_bep = dir(bep+"core") || dir(bep+"plugins")
+  if !dir(root) { problems.push("目录不存在") } else {
+    if !file(game) { problems.push("没有找到 EscapeFromTarkov.exe") }
+    if !file(exe) { problems.push("没有找到 SPT.Server.exe") }
+    if !has_bep { problems.push("没有找到 BepInEx") }
+  }
+  let mut server = 0
+  let mut client = 0
+  let mut profiles = 0
+  for n in ls(base+"user/mods") { if dir(base+"user/mods/"+n) { server += 1 } }
+  for n in ls(bep+"plugins") {
+    if plugin(n, false) && (dir(bep+"plugins/"+n) || ends(model::str_lower(n), ".dll")) {
+      client += 1
+    }
+  }
+  for n in ls(base+"user/profiles") { if ends(n, ".json") { profiles += 1 } }
+  let layout = if rel == "" { "root" } else { if rel == "SPT/" { "spt" } else { "spt_runtime" } }
+  let v = spt_version(root)
+  obj([
+    ("valid", jb(file(exe) && file(game))),
+    ("name", js(if v == "" { model::str_basename(root) } else { "SPT "+v })),
+    ("server_mods_dir", js(base+"user/mods")),
+    ("client_plugins_dir", js(bep+"plugins")),
+    ("profiles_dir", js(base+"user/profiles")),
+    ("client_exe", js(game)),
+    ("root", js(root)), ("layout", js(layout)), ("server_rel", js(if rel == "" {
+      ""
+    } else {
+      rel.slice(0, rel.length()-1)
+    })), ("server_exe", js(exe)), ("has_server", jb(file(exe))), ("has_game", jb(file(game))), ("has_bepinex", jb(has_bep)), ("port", num(port(root))), ("spt_version", js(v)), ("eft_version", js(version(game))), ("bepinex_version", js(version(bep+"core/BepInEx.dll"))), ("problems", strs(problems)), ("profiles", num(profiles)), ("server_mods", num(server)), ("client_mods", num(client))])
+}
+
+fn entry(path : String, name : String) -> hostapi::JsonValue {
+  let v = spt_version(path)
+  obj([("path", js(path)), ("added_at", now()), ("name", js(fallback(name, if v == "" {
+    model::str_basename(path)
+  } else {
+    "SPT "+v
+  })))])
+}
+
+fn scan() -> Array[String] {
+  let paths : Array[String] = []
+  for drive in ["C", "D", "E", "F", "G", "H"] {
+    for folder in ["Games", "SPT", "SPTarkov", "Program Files (x86)\\Games"] {
+      let base = drive+":\\"+folder
+      if dir(base) {
+        if valid(base) { paths.push(base) }
+        for n in ls(base) {
+          let p = base+"\\"+n
+          if valid(p) {
+            paths.push(p)
+          }
+        }
       }
-  }}
+    } }
   paths
 }
-fn registry(data_dir:String,q:hostapi::JsonValue)->hostapi::JsonValue {
-  let op=model::jstr(q,"op")
-  let path=model::jstr(q,"path")
-  if op=="instances.probe"{return detect(path)}
-  let p=data_dir+"/instances.json"
-  let r=if exists(p){load(p)}else{obj([("instances",arr([])),("current",js("")),("settings",ok())])}
-  guard r is hostapi::JsonValue::JObject(_) else {return fail("实例列表读取失败，已保留原文件")}
-  let xs=model::jarr(r,"instances")
-  let mut cur=model::jstr(r,"current")
-  let out:Array[hostapi::JsonValue]=[]
-  let mut known=false
-  let roots:Array[String]=[]
+
+fn registry(data_dir : String, q : hostapi::JsonValue) -> hostapi::JsonValue {
+  let op = model::jstr(q, "op")
+  let path = model::jstr(q, "path")
+  if op == "instances.probe" { return detect(path) }
+  let p = data_dir+"/instances.json"
+  let r = if exists(p) { load(p) } else { obj([("instances", arr([])), ("current", js("")), ("settings", ok())]) }
+  guard r is hostapi::JsonValue::JObject(_) else { return fail("实例列表读取失败，已保留原文件") }
+  let xs = model::jarr(r, "instances")
+  let mut cur = model::jstr(r, "current")
+  let out : Array[hostapi::JsonValue] = []
+  let mut known = false
+  let roots : Array[String] = []
   for x in xs {
-    let root=model::jstr(x,"path")
+    let root = model::jstr(x, "path")
     roots.push(root)
-    if root==path {
-      known=true
-      if op=="instances.remove"{continue}
-      if op=="instances.rename"{put(x,"name",model::jget(q,"name"))}
+    if root == path {
+      known = true
+      if op == "instances.remove" { continue }
+      if op == "instances.rename" { put(x, "name", model::jget(q, "name")) }
     }
-    if op=="instances.list"{
-      let i=detect(root)
-      put(i,"name",model::jget(x,"name"))
-      put(i,"current",jb(root==cur))
-      let count=ls(root+"/.bunker/manifests").length()
-      put(i,"mods",if count>model::jint(i,"server_mods"){num(count)}else{model::jget(i,"server_mods")})
+    if op == "instances.list" {
+      let i = detect(root)
+      put(i, "name", model::jget(x, "name"))
+      put(i, "current", jb(root == cur))
+      let count = ls(root+"/.bunker/manifests").length()
+      put(i, "mods", if count > model::jint(i, "server_mods") { num(count) } else { model::jget(i, "server_mods") })
       out.push(i)
-    }else{out.push(x)}
+    } else { out.push(x) }
   }
-  let mut answer=ok()
+  let mut answer = ok()
   match op {
-    "init"=>{
-      answer=obj([("data_dir",js(data_dir)),("version",js("0.4.0"))])
-      if xs.length()>0 || model::jget(q,"guess") is hostapi::JsonValue::JBool(false) {return answer}
-      for root in scan(){out.push(entry(root,""));if cur=="" || spt_version(root)>spt_version(cur){cur=root}}
+    "init" => {
+      answer = obj([("data_dir", js(data_dir)), ("version", js("0.4.0"))])
+      if xs.length() > 0 || model::jget(q, "guess") is hostapi::JsonValue::JBool(false) { return answer }
+      for root in scan() {
+        out.push(entry(root, ""))
+        if cur == "" || semver(spt_version(root)) > semver(spt_version(cur)) {
+          cur = root
+        }
+      }
     }
-    "instances.scan"=>{let a:Array[hostapi::JsonValue]=[];for root in scan(){if !has(roots,root){a.push(detect(root))}};return arr(a)}
-    "instances.list"=>return obj([("instances",arr(out)),("current",js(cur))])
-    "instances.add"=>{
-      if !valid(path){return fail("不是可用的 SPT 目录")}
-      if !known{out.push(entry(path,model::jstr(q,"name")))}
-      cur=path
-      answer=detect(path)
+    "instances.scan" => {
+      let a : Array[hostapi::JsonValue] = []
+      for root in scan() {
+        if !has(roots, root) {
+          a.push(detect(root))
+        }
+      }
+      return arr(a)
     }
-    "instances.select"=>{if !known{return fail("没有这个实例")};cur=path}
-    "instances.remove"=>{if cur==path{cur=if out.length()>0{model::jstr(out[0],"path")}else{""}}}
-    "instances.rename"=>()
-    "settings.get"=>return model::jget(r,"settings")
-    "settings.set"=>{
-      let settings=match model::jget(r,"settings"){hostapi::JsonValue::JObject(m)=>hostapi::JsonValue::JObject(m) _=>ok()}
-      match model::jget(q,"values"){hostapi::JsonValue::JObject(m)=>{for k in m.keys(){put(settings,k,model::jget(model::jget(q,"values"),k))}} _=>return fail("设置无效")}
-      put(r,"settings",settings)
-      answer=settings
+    "instances.list" => return obj([("instances", arr(out)), ("current", js(cur))])
+    "instances.add" => {
+      if !valid(path) { return fail("不是可用的 SPT 目录") }
+      if !known { out.push(entry(path, model::jstr(q, "name"))) }
+      cur = path
+      answer = detect(path)
     }
-    _=>return fail("未知操作："+op)
+    "instances.select" => {
+      if !known {
+        return fail("没有这个实例")
+      }
+      cur = path
+    }
+    "instances.remove" => {
+      if cur == path {
+        cur = if out.length() > 0 {
+          model::jstr(out[0], "path")
+        } else {
+          ""
+        }
+      }
+    }
+    "instances.rename" => ()
+    "settings.get" => return model::jget(r, "settings")
+    "settings.set" => {
+      let settings = match model::jget(r, "settings") {
+        hostapi::JsonValue::JObject(m) => hostapi::JsonValue::JObject(m) _ => ok()
+      }
+      match model::jget(q, "values") {
+        hostapi::JsonValue::JObject(m) => {
+          for k in m.keys() {
+            put(settings, k, model::jget(model::jget(q, "values"), k))
+          }
+        } _ => return fail("设置无效")
+      }
+      put(r, "settings", settings)
+      answer = settings
+    }
+    _ => return fail("未知操作："+op)
   }
-  put(r,"instances",arr(out));put(r,"current",js(cur))
-  if op=="instances.select" || op=="instances.remove"{put(answer,"current",js(cur))}
-  result(save(p,r),answer)
+  put(r, "instances", arr(out))
+  put(r, "current", js(cur))
+  if op == "instances.select" || op == "instances.remove" { put(answer, "current", js(cur)) }
+  result(save(p, r), answer)
 }
