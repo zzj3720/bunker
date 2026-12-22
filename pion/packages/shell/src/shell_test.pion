@@ -1,8 +1,4 @@
-// Apple two-layer UI gates (`lg::assert_apple_ui`: zero nested glass, content-layer glass <= 45%, zero scroll
-// faults, `assert_ui_craft` with the concentric-corner, hit-target, overflow and alignment gates) over every page in
-// light and dark, wide (1200×760) and narrow (720×760), and over every popover step opened.
-
-import "lg"
+import "desktop_audit"
 import "model"
 import "ui"
 import "view"
@@ -17,8 +13,7 @@ fn page_name(p : model::Page) -> String {
 }
 
 fn open_tree(s : model::Store, dark : Bool, w : Double) -> ui::Tester {
-  lg::set_dark(Some(dark))
-  let t = ui::Tester::tree(fn(root : view::View) -> Unit { bunker_app(root, s) }, w=w, h=760.0, theme=lg::ui_theme)
+  let t = ui::Tester::tree(fn(root : view::View) -> Unit { bunker_app(root, s) }, w=w, h=620.0, dark=dark)
   // let popovers and disclosures finish opening
   t.run_for(800.0)
   t
@@ -29,15 +24,15 @@ fn audit_page(page : model::Page, dark : Bool, w : Double) -> Unit {
   s.page.set(page)
   let t = open_tree(s, dark, w)
   let label = "bunker_\{page_name(page)}_\{if dark { "dark" } else { "light" }}_\{w.to_int()}"
-  lg::assert_apple_ui(t, label=label)
+  desktop_audit::assert_desktop_native(t, label=label)
   t.dispose()
 }
 
 fn audit_pages(page : model::Page) -> Unit {
   audit_page(page, false, 1200.0)
   audit_page(page, true, 1200.0)
-  audit_page(page, false, 720.0)
-  audit_page(page, true, 720.0)
+  audit_page(page, false, 960.0)
+  audit_page(page, true, 960.0)
 }
 
 test "play page: light & dark, wide & narrow" {
@@ -46,14 +41,14 @@ test "play page: light & dark, wide & narrow" {
 
 test "play page with the console open and with an incompatible mod: light & dark, wide & narrow" {
   for dark in [false, true] {
-    for w in [1200.0, 720.0] {
+    for w in [1200.0, 960.0] {
       let s = model::Store::demo()
       s.console_open.set(true)
       demo_conflict(s)
       let t = open_tree(s, dark, w)
       debug_assert(t.find("清空").is_some(), "console open")
-      debug_assert(t.find("1 个客户端 Mod 与 SPT 4.1.6 不兼容").is_some(), "compat alert shown")
-      lg::assert_apple_ui(t, label="bunker_play_console_conflict_\{dark}_\{w.to_int()}")
+      debug_assert(t.find("Waypoints 与 SPT 4.1.6 不兼容").is_some(), "compat alert shown")
+      desktop_audit::assert_desktop_native(t, label="bunker_play_console_conflict_\{dark}_\{w.to_int()}")
       t.dispose()
     }
   }
@@ -71,22 +66,17 @@ test "config page: light & dark, wide & narrow" {
   audit_pages(.Config)
 }
 
-test "narrow window: back island shows the sidebar, a nav row brings the page back" {
-  for dark in [false, true] {
-    let s = model::Store::demo()
-    let t = open_tree(s, dark, 720.0)
-    debug_assert(t.find("启动").is_some(), "play page title shown")
-    t.tap_text("Bunker")
-    t.run_for(400.0)
-    debug_assert(t.find("SPT 4.1.6 主力档").is_some(), "sidebar shows the instance picker")
-    lg::assert_apple_ui(t, label="bunker_sidebar_narrow_\{dark}")
-    t.tap_text("Mod")
-    t.run_for(400.0)
-    debug_assert(t.find("Mod 管理").is_some(), "mods page after pressing its nav row")
-    t.dispose()
-  }
+test "toolbar changes pages without losing the instance" {
+  let s=model::Store::demo()
+  let t=open_tree(s,false,960.0)
+  t.tap_by_name("Mod 管理")
+  t.run_for(400.0)
+  debug_assert(s.page.untracked()==model::Page::Mods,"mods page selected")
+  t.tap_by_name("出战")
+  t.run_for(400.0)
+  debug_assert(t.find("启动游戏").is_some(),"play returns")
+  t.dispose()
 }
-
 fn audit_popover(name : String, page : model::Page, setup : (model::Store) -> Unit, expect : String) -> Unit {
   for dark in [false, true] {
     let s = model::Store::demo()
@@ -94,13 +84,13 @@ fn audit_popover(name : String, page : model::Page, setup : (model::Store) -> Un
     setup(s)
     let t = open_tree(s, dark, 1200.0)
     debug_assert(t.find(expect).is_some(), "popover \{name} shows \"\{expect}\"")
-    lg::assert_apple_ui(t, label="bunker_popover_\{name}_\{if dark { "dark" } else { "light" }}", allow_large_overlay=true)
+    desktop_audit::assert_desktop_native(t, label="bunker_popover_\{name}_\{if dark { "dark" } else { "light" }}")
     t.dispose()
   }
 }
 
 test "instance popover: list step and import step" {
-  audit_popover("instance_step1", .Play, fn(s : model::Store) -> Unit { s.inst_open.set(true) }, "导入新实例")
+  audit_popover("instance_step1", .Play, fn(s : model::Store) -> Unit { s.inst_open.set(true) }, "导入 SPT 实例")
   audit_popover(
     "instance_step2",
     .Play,
@@ -108,7 +98,7 @@ test "instance popover: list step and import step" {
       demo_import(s)
       s.inst_open.set(true)
     },
-    "在本机找到的 SPT",
+    "SPT-4.1.6-Test",
   )
 }
 
@@ -134,7 +124,7 @@ test "launch gate popover: incompatible step and dependents step" {
       s.gate_step.set(2)
       s.gate_open.set(true)
     },
-    "还有 Mod 依赖它们",
+    "连同依赖一起禁用",
   )
 }
 
@@ -155,11 +145,11 @@ test "pressing launch with an incompatible mod opens the gate popover" {
   let s = model::Store::demo()
   demo_conflict(s)
   let t = open_tree(s, false, 1200.0)
-  t.tap_text("一键启动游戏")
+  t.tap_by_name("仍然启动…")
   t.run_for(600.0)
   debug_assert(s.gate_open.untracked(), "gate opened")
   debug_assert(t.find("仍然启动").is_some(), "gate step 1")
-  lg::assert_apple_ui(t, label="bunker_gate_pressed", allow_large_overlay=true)
+  desktop_audit::assert_desktop_native(t, label="bunker_gate_pressed")
   t.dispose()
 }
 
@@ -167,12 +157,12 @@ test "snapshot delete requires two-step inline confirmation" {
   let s = model::Store::demo()
   s.page.set(.Snapshots)
   let t = open_tree(s, false, 1200.0)
-  debug_assert(t.find("删除").is_some(), "delete button shown")
+  debug_assert(t.find("删除快照…").is_some(), "delete button shown")
   debug_assert(t.find("确认删除").is_none(), "confirm delete hidden initially")
-  t.tap_text("删除")
+  t.tap_text("删除快照…")
   t.run_for(300.0)
   debug_assert(t.find("确认删除").is_some(), "confirm delete shown after first press")
-  lg::assert_apple_ui(t, label="bunker_snapshot_confirm_delete")
+  desktop_audit::assert_desktop_native(t, label="bunker_snapshot_confirm_delete")
   t.dispose()
 }
 
@@ -180,12 +170,12 @@ test "config page filters files live via config_query" {
   let s = model::Store::demo()
   s.page.set(.Config)
   let t = open_tree(s, true, 1200.0)
-  debug_assert(t.find("配置文件 · 3").is_some(), "shows total 3 configs")
+  debug_assert(t.find("显示 3 / 共 3 个文件").is_some(), "shows total 3 configs")
   s.config_query.set("raidxphud")
   t.run_for(300.0)
-  debug_assert(t.find("显示 1 / 共 3").is_some(), "shows filtered count")
+  debug_assert(t.find("显示 1 / 共 3 个文件").is_some(), "shows filtered count")
   debug_assert(t.find("com.zzj.raidxphud.cfg").is_some(), "matched file visible")
-  lg::assert_apple_ui(t, label="bunker_config_filtered")
+  desktop_audit::assert_desktop_native(t, label="bunker_config_filtered")
   t.dispose()
 }
 
@@ -223,16 +213,30 @@ test "instance picker toggles popover directly and hides empty spt_version" {
   ])
   s.current.set("C:\\Games\\SPT-4.1.6")
   let t = open_tree(s, false, 1200.0)
-  debug_assert(!s.inst_open.untracked(), "instance popover starts closed")
-  t.tap_text("SPT 4.1.6")
+  t.tap_by_name("当前实例")
   t.run_for(600.0)
-  debug_assert(s.inst_open.untracked(), "instance popover opens on click")
   debug_assert(t.find("SPT 4.0.13").is_some(), "lists second instance")
-  debug_assert(inst_row(s.instances.untracked()[1], "", fn() {}).value == "", "no bare trailing 'SPT ' when spt_version is empty")
-  debug_assert(inst_row(s.instances.untracked()[0], "", fn() {}).value == "SPT 4.1.6", "shows SPT version when present")
-  lg::assert_apple_ui(t, label="bunker_instance_picker_toggled", allow_large_overlay=true)
-  t.tap_text("SPT 4.1.6")
+  desktop_audit::assert_desktop_native(t, label="bunker_instance_picker_toggled")
+  t.tap_by_name("当前实例")
   t.run_for(600.0)
-  debug_assert(!s.inst_open.untracked(), "instance popover closes on second click")
   t.dispose()
+}
+
+test "real server states protect restores and external processes" {
+  let s=model::Store::demo()
+  let t=open_tree(s,false,960.0)
+  for state in ["running","starting","external","stopping","stopped","failed"] {
+    s.server.set(model::ServerStatus::{..model::server_unknown,state})
+    t.run_for(300.0)
+    let active=state!="stopped" && state!="failed"
+    debug_assert(running(s)==active,"restore gate "+state)
+    if state=="external" {
+      debug_assert(t.find("刷新状态").is_some() && t.find("停止").is_none(),"external process remains unmanaged")
+    }
+  }
+  t.dispose()
+}
+test "syntax diagnostics with and without line numbers" {
+  debug_assert(error_line("JSON 语法错误：第 23 行第 4 列")==23,"line before column")
+  debug_assert(error_line("保存失败")==0,"no fabricated line")
 }

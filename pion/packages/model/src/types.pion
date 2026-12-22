@@ -117,10 +117,10 @@ pub fn jobj_of(pairs : Array[(String, hostapi::JsonValue)]) -> hostapi::JsonValu
 pub fn jget(j : hostapi::JsonValue, key : String) -> hostapi::JsonValue {
   match j {
     hostapi::JsonValue::JObject(m) =>
-      match m.get(key) {
-        Some(v) => v
-        None => hostapi::JsonValue::JNull
-      }
+    match m.get(key) {
+      Some(v) => v
+      None => hostapi::JsonValue::JNull
+    }
     _ => hostapi::JsonValue::JNull
   }
 }
@@ -524,6 +524,7 @@ pub fn ConfigFile::from_json(j : hostapi::JsonValue) -> ConfigFile {
   }
 }
 
+#derive(Eq)
 pub struct PlanMapping {
   pub from : String
   pub to : String
@@ -531,6 +532,7 @@ pub struct PlanMapping {
   pub files : Int
 }
 
+#derive(Eq)
 pub struct Plan {
   pub id : String
   pub archive : String
@@ -576,6 +578,7 @@ pub fn Plan::from_json(j : hostapi::JsonValue) -> Plan {
   }
 }
 
+#derive(Eq)
 pub struct Toast {
   pub text : String
   pub bad : Bool

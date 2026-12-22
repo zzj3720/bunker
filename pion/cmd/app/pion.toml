@@ -9,7 +9,7 @@ hostapi = { path = "../../deps/invar/packages/hostapi" }
 signals = { path = "../../deps/invar/packages/signals" }
 view = { path = "../../deps/invar/packages/view" }
 ui = { path = "../../deps/invar/packages/ui" }
-lg = { path = "../../deps/invar/packages/lg" }
+
 model = { path = "../../packages/model" }
 shell = { path = "../../packages/shell" }
 

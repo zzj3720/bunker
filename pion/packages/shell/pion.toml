@@ -9,6 +9,8 @@ ui = { path = "../../deps/invar/packages/ui" }
 text = { path = "../../deps/invar/packages/text" }
 headless = { path = "../../deps/invar/packages/headless" }
 icons = { path = "../../deps/invar/packages/icons" }
-lg = { path = "../../deps/invar/packages/lg" }
+desktop_ui = { path = "../../deps/invar-component/packages/desktop_ui" }
+desktop_tokens = { path = "../../deps/invar-component/packages/desktop_tokens" }
+desktop_audit = { path = "../../deps/invar-component/packages/desktop_audit" }
 hostapi = { path = "../../deps/invar/packages/hostapi" }
 model = { path = "../model" }

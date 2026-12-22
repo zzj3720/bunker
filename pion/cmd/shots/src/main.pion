@@ -3,14 +3,12 @@
 
 import "film"
 import "host"
-import "lg"
 import "model"
 import "shell"
 import "ui"
 import "view"
 
-fn shot(dir : String, name : String, dark : Bool, page : model::Page, setup~ : (model::Store) -> Unit = fn(_s : model::Store) -> Unit { () }, w~ : Double = 1200.0) -> Bool {
-  lg::set_dark(Some(dark))
+fn shot(dir : String, name : String, dark : Bool, page : model::Page, setup~ : (model::Store) -> Unit = fn(_s : model::Store) -> Unit { () }, w~ : Double = 1000.0) -> Bool {
   let s = model::Store::demo()
   s.page.set(page)
   setup(s)
@@ -19,11 +17,10 @@ fn shot(dir : String, name : String, dark : Bool, page : model::Page, setup~ : (
     fn(root : view::View) -> Unit { shell::bunker_app(root, s) },
     path=path,
     w=w,
-    h=760.0,
+    h=620.0,
     scale=3.0,
     dark=dark,
     at=1000.0,
-    theme=lg::ui_theme,
   )
   film::say("bunker_shots: \{path} \{ok}")
   ok
@@ -43,8 +40,8 @@ fn main() -> Unit {
   let _ = shot(dir, "snapshots_dark", true, .Snapshots)
   let _ = shot(dir, "config_light", false, .Config)
   let _ = shot(dir, "config_dark", true, .Config)
-  let _ = shot(dir, "play_narrow_light", false, .Play, w=720.0)
-  let _ = shot(dir, "mods_narrow_dark", true, .Mods, w=720.0)
+  let _ = shot(dir, "play_narrow_light", false, .Play, w=960.0)
+  let _ = shot(dir, "mods_narrow_dark", true, .Mods, w=960.0)
   let _ = shot(dir, "popover_instance_light", false, .Play, setup=fn(s : model::Store) -> Unit { s.inst_open.set(true) })
   let _ = shot(dir, "popover_instance_step2_light", false, .Play, setup=fn(s : model::Store) -> Unit {
     shell::demo_import(s)

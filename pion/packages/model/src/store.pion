@@ -14,6 +14,8 @@ pub struct Store {
   pub snapshots : signals::Signal[Array[Snap]]
   pub configs : signals::Signal[Array[ConfigFile]]
   pub config_query : signals::Signal[String]
+  pub config_ready : signals::Signal[Bool]
+  mut edit_seq : Int
   pub config_path : signals::Signal[String]
   pub config_text : signals::Signal[String]
   pub config_check : signals::Signal[String]
@@ -60,6 +62,8 @@ pub fn Store::new(
     snapshots: signals::signal_by([], same=fn(_a, _b) { false }),
     configs: signals::signal_by([], same=fn(_a, _b) { false }),
     config_query: signals::signal(""),
+    config_ready: signals::signal(false),
+    edit_seq: 0,
     config_path: signals::signal(""),
     config_text: signals::signal(""),
     config_check: signals::signal(""),
@@ -244,6 +248,15 @@ pub fn Store::load_current(self : Store) -> Unit {
   if self.current.untracked() == "" {
     return
   }
+  self.characters.set([])
+  self.character.set("")
+  self.config_ready.set(false)
+  self.config_path.set("")
+  self.config_text.set("")
+  self.config_check.set("")
+  self.snapshots.set([])
+  self.configs.set([])
+  self.server.set(server_unknown)
   self.load_server()
   self.load_characters()
   self.load_mods()
@@ -252,13 +265,17 @@ pub fn Store::load_current(self : Store) -> Unit {
 }
 
 pub fn Store::load_server(self : Store) -> Unit {
+  let instance = self.current.untracked()
   self.run("server.status", [self.inst_arg()], fn(v) {
+    if self.current.untracked() != instance {return}
     self.server.set(ServerStatus::from_json(v))
   })
 }
 
 pub fn Store::load_characters(self : Store) -> Unit {
+  let instance = self.current.untracked()
   self.run("profiles.list", [self.inst_arg()], fn(v) {
+    if self.current.untracked() != instance {return}
     let list : Array[Character] = []
     match v {
       hostapi::JsonValue::JArray(xs) => {
@@ -292,7 +309,9 @@ pub fn Store::load_characters(self : Store) -> Unit {
 }
 
 pub fn Store::load_mods(self : Store) -> Unit {
+  let instance = self.current.untracked()
   self.run("mods.list", [self.inst_arg()], fn(v) {
+    if self.current.untracked() != instance {return}
     let list : Array[ModItem] = []
     match v {
       hostapi::JsonValue::JArray(xs) => {
@@ -312,7 +331,9 @@ pub fn Store::load_mods(self : Store) -> Unit {
 }
 
 pub fn Store::load_snapshots(self : Store) -> Unit {
+  let instance = self.current.untracked()
   self.run("snapshots.list", [self.inst_arg()], fn(v) {
+    if self.current.untracked() != instance {return}
     let list : Array[Snap] = []
     match v {
       hostapi::JsonValue::JArray(xs) => {
@@ -331,7 +352,9 @@ pub fn Store::load_snapshots(self : Store) -> Unit {
 }
 
 pub fn Store::load_configs(self : Store) -> Unit {
+  let instance = self.current.untracked()
   self.run("config.list", [self.inst_arg()], fn(v) {
+    if self.current.untracked() != instance {return}
     let list : Array[ConfigFile] = []
     match v {
       hostapi::JsonValue::JArray(xs) => {
@@ -361,6 +384,7 @@ pub fn Store::select_instance(self : Store, root : String) -> Unit {
     self.mods_loaded.set(false)
     self.log.set([])
     self.server.set(server_unknown)
+    self.config_ready.set(false)
     self.config_path.set("")
     self.load_instances()
     self.load_current()
@@ -385,6 +409,7 @@ pub fn Store::open_import(self : Store) -> Unit {
 }
 
 pub fn Store::probe_path_now(self : Store, path : String) -> Unit {
+  self.probe.set(None)
   self.probe_path.set(path)
   if str_trim(path) == "" {
     self.probe.set(None)
@@ -548,7 +573,7 @@ pub fn Store::install(self : Store, overwrite : Bool) -> Unit {
 pub fn Store::drop_plan(self : Store) -> Unit {
   match self.plan.untracked() {
     Some(p) =>
-      self.ask("mods.cancel_plan", [self.inst_arg(), ("plan", hostapi::JsonValue::JString(p.id))], fn(_, _) { () })
+    self.ask("mods.cancel_plan", [self.inst_arg(), ("plan", hostapi::JsonValue::JString(p.id))], fn(_, _) { () })
     None => ()
   }
   self.plan.set(None)
@@ -739,27 +764,36 @@ pub fn Store::delete_snapshot(self : Store, id : String) -> Unit {
 }
 
 pub fn Store::open_config(self : Store, path : String) -> Unit {
+  self.edit_seq += 1
+  let seq = self.edit_seq
+  self.config_ready.set(false)
   self.config_path.set(path)
   self.config_check.set("")
   self.run("config.read", [self.inst_arg(), ("path", hostapi::JsonValue::JString(path))], fn(v) {
-    if self.config_path.untracked() == path {
+    if self.config_path.untracked() == path && seq == self.edit_seq {
+      self.config_ready.set(true)
       self.config_text.set(jstr(v, "text"))
     }
   })
 }
 
 pub fn Store::check_config(self : Store, text : String) -> Unit {
+  self.edit_seq += 1
+  let seq = self.edit_seq
   let path = self.config_path.untracked()
   self.run(
     "config.check",
     [("path", hostapi::JsonValue::JString(path)), ("text", hostapi::JsonValue::JString(text))],
     fn(v) {
+      if self.edit_seq != seq || path != self.config_path.untracked() {return}
       self.config_check.set(if jbool(v, "ok") { "ok" } else { jstr(v, "error") })
     },
   )
 }
 
 pub fn Store::save_config(self : Store, text : String) -> Unit {
+  self.edit_seq += 1
+  let seq = self.edit_seq
   let path = self.config_path.untracked()
   self.ask(
     "config.save",
@@ -769,6 +803,7 @@ pub fn Store::save_config(self : Store, text : String) -> Unit {
       ("text", hostapi::JsonValue::JString(text)),
     ],
     fn(good, v) {
+      if self.edit_seq != seq || path != self.config_path.untracked() {return}
       if good {
         self.config_check.set("ok")
         self.config_text.set(text)
@@ -903,8 +938,8 @@ pub fn Store::configs_shown(self : Store) -> Array[ConfigFile] {
   let out : Array[ConfigFile] = []
   for cf in all {
     if str_contains(str_lower(str_basename(cf.path)), q) ||
-       str_contains(str_lower(cf.owner), q) ||
-       str_contains(str_lower(cf.path), q) {
+    str_contains(str_lower(cf.owner), q) ||
+    str_contains(str_lower(cf.path), q) {
       out.push(cf)
     }
   }
@@ -968,7 +1003,7 @@ pub fn Store::demo() -> Store {
   ])
   s.character.set("ZZJ_Main")
   s.server.set(ServerStatus::{
-    state: "ready",
+    state: "running",
     pid: 18492,
     port: 6969,
     started_at: 1795280000000.0,
@@ -1152,6 +1187,7 @@ pub fn Store::demo() -> Store {
       bytes: 1240.0,
     },
   ])
+  s.config_ready.set(true)
   s.config_path.set("SPT_Runtime/user/mods/ZZJ-ChineseLocalePatch/ch_patch.json")
   s.config_text.set("{\n  \"makeshotgunsgreatagain_q1_name\": \"海外枪托\",\n  \"makeshotgunsgreatagain_q2_name\": \"回头客\",\n  \"makeshotgunsgreatagain_q3_name\": \"静默交易\"\n}\n")
   s.config_check.set("ok")

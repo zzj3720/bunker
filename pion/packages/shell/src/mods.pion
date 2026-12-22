@@ -1,13 +1,10 @@
-// The Mods page: a floating search + filter bar over one solid section of mod rows (flat actions only), and the
-// install popover in the top bar (step 1 pick an archive or paste a link ↔ step 2 review the plan and install).
-
-import "headless"
-import "hostapi"
-import "lg"
+import "desktop_tokens"
+import "desktop_ui"
 import "model"
 import "signals"
 import "ui"
 import "view"
+import "hostapi"
 
 fn side_label(side : String) -> String {
   if side == "client" {
@@ -20,140 +17,6 @@ fn side_label(side : String) -> String {
     side
   }
 }
-
-let filter_keys : Array[String] = ["all", "on", "off", "update", "bad"]
-
-fn filter_index(key : String) -> Int {
-  let mut i = 0
-  while i < filter_keys.length() {
-    if filter_keys[i] == key {
-      return i
-    }
-    i += 1
-  }
-  0
-}
-
-fn ModsSearch(parent : view::View, s~ : model::Store, search~ : ui::Field, flex~ : Bool = true) -> view::View {
-  let _ = parent.box(fn(box : view::View) -> Unit {
-    if flex {
-      box.grow(1.0).basis(0.0).min_width(140.0)
-    } else {
-      box.grow(1.0).min_width(0.0)
-    }
-    let _ = lg::liquid_search_bar_node(
-      box,
-      search,
-      placeholder="搜索 Mod 名称、作者或目录",
-      label=fn() { "搜索 Mod" },
-      edited=fn(q : String) -> Unit { s.mods_query.set(q) },
-      on_clear=fn() -> Unit { s.mods_query.set("") },
-    )
-  })
-  parent
-}
-
-fn ModsFilters(parent : view::View, root~ : view::View, s~ : model::Store) -> view::View {
-  let _ = parent.box(fn(seg : view::View) -> Unit {
-    seg.shrink(0.0)
-    <lg::Segmented
-      in={seg}
-      labels={["全部", "已启用", "已禁用", "有更新", "不兼容"]}
-      selected_by=>{filter_index(s.mods_filter.get())}
-      on_select={fn(i : Int) -> Unit { s.mods_filter.set(filter_keys[i]) }}
-    />
-  })
-  let _ = parent.box(fn(inst : view::View) -> Unit {
-    inst.shrink(0.0)
-    <InstallPicker in={inst} root={root} s={s} />
-  })
-  parent
-}
-
-pub fn mods_page(pg : view::View, root : view::View, s : model::Store, back : () -> Unit) -> Unit {
-  let search = ui::Field::new()
-  let enabled_total = fn() -> Int {
-    let mut n = 0
-    for m in s.mods.get() {
-      if m.enabled {
-        n += 1
-      }
-    }
-    n
-  }
-  <lg::PageShell
-    in={pg}
-    top_edge_blur={true}
-    leading={fn(l : view::View) -> Unit { <PageTitle in={l} title="Mod 管理" on_back={back} /> }}
-    trailing={fn(tr : view::View) -> Unit {
-      <lg::BarPillGroup in={tr} height={pill_h} label="Mod 操作">
-        <IconAction icon="refresh" label="检查更新" on_press=>{s.check_updates()} disabled_by=>{s.busy.get() != ""} />
-      </lg::BarPillGroup>
-      <WindowPills in={tr} />
-    }}
-  >
-    <ui::Col pad_x={24.0} gap={16.0}>
-      <ui::Box
-        ref_view={fn(bar : view::View) {
-          bar.show(fn() { !is_narrow(bar) }, at_once=true, fn(r : view::View) -> Unit {
-            <ui::Row in={r} align={.Middle} gap={10.0}>
-              <ModsSearch s={s} search={search} flex={true} />
-              <ModsFilters root={root} s={s} />
-            </ui::Row>
-          })
-          bar.show(fn() { is_narrow(bar) }, at_once=true, fn(c : view::View) -> Unit {
-            <ui::Col in={c} gap={12.0}>
-              <ui::Row align={.Middle}>
-                <ModsSearch s={s} search={search} flex={false} />
-              </ui::Row>
-              <ui::Row align={.Middle} gap={10.0}>
-                <ModsFilters root={root} s={s} />
-              </ui::Row>
-            </ui::Col>
-          })
-        }}
-      />
-      <lg::SurfaceSection
-        header="已安装 Mod"
-        footer={fn() { "启用 \{enabled_total()} / 共 \{s.mods.get().length()} 个（当前显示 \{s.mods_shown().length()}） · 禁用的 Mod 暂存在 .bunker/disabled" }}
-        pad={0.0}
-        pad_y={4.0}
-      >
-        <ui::Box
-          ref_view={fn(list : view::View) {
-            let shown = signals::computed_ref(fn(_ : Option[Array[model::ModItem]]) { s.mods_shown() })
-            let first_id = signals::computed(fn(_ : Option[String]) {
-              let a = shown.get()
-              if a.length() > 0 { a[0].id } else { "" }
-            })
-            list.show(fn() { shown.get().length() == 0 }, at_once=true, fn(empty : view::View) -> Unit {
-              <SectionRow in={empty}>
-                <Label text="没有匹配的 Mod。" size={14.0} secondary />
-              </SectionRow>
-            })
-            list.each(
-              fn() { shown.get() },
-              fn(m : model::ModItem) -> String { m.id },
-              fn(slot : view::View, m : signals::Signal[model::ModItem]) -> Unit {
-                slot.show(
-                  fn() {
-                    let first = first_id.get()
-                    first != "" && first != m.get().id
-                  },
-                  at_once=true,
-                  fn(d : view::View) -> Unit { <Divider in={d} /> },
-                )
-                mod_row(slot, s, m)
-              },
-            )
-          }}
-        />
-      </lg::SurfaceSection>
-      <ui::Spacer height={24.0} />
-    </ui::Col>
-  </lg::PageShell>
-}
-
 fn open_mod_config(s : model::Store, m : model::ModItem) -> Unit {
   let owners : Array[String] = []
   for rt in m.roots {
@@ -170,7 +33,6 @@ fn open_mod_config(s : model::Store, m : model::ModItem) -> Unit {
   }
   s.say("这个 Mod 没有可编辑的配置文件（JSON / JSONC / CFG）")
 }
-
 fn mod_meta_text(m : model::ModItem) -> String {
   let parts : Array[String] = []
   if m.version != "" {
@@ -187,329 +49,126 @@ fn mod_meta_text(m : model::ModItem) -> String {
   }
   model::str_join(parts, " · ")
 }
-
-fn mod_row(parent : view::View, s : model::Store, m : signals::Signal[model::ModItem]) -> Unit {
-  let confirm = signals::signal(false)
-  let asking = signals::signal(false)
-  <DualRow in={parent} pad_x_right={14.0} pad_y={12.0}>
-    <lg::Toggle
-      label_by=>{"启用 \{m.get().name}"}
-      on_by=>{m.get().enabled}
-      on_change={fn(on : Bool) -> Unit { s.set_mod_enabled(m.untracked().id, on) }}
-    />
-    <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={3.0}>
-      <ui::Row align={.Middle} gap={8.0} wrap line_gap={4.0}>
-        <Label
-          text_by=>{m.get().name}
-          size={14.5}
-          weight={600}
-          color_by=>{if m.get().enabled { ink() } else { ink2() }}
-        />
-        <ui::Show when=>{m.get().incompatible()} at_once>
-          <lg::Badge label="不兼容" tone={.Danger} dot />
-        </ui::Show>
-        <ui::Show when=>{m.get().update != ""} at_once>
-          <lg::Badge label_by=>{"可升级 v\{m.get().update}"} tone={.Accent} dot />
-        </ui::Show>
-      </ui::Row>
-      <Label
-        text_by=>{mod_meta_text(m.get())}
-        size={12.0}
-        tabular
-        color_by=>{if m.get().enabled { ink2() } else { lg::surface().ink_tertiary }}
-        lines={1}
-      />
-      <Label
-        text_by=>{
-          let cur = m.get()
-          if cur.roots.length() > 0 { cur.roots[0] } else { cur.id }
-        }
-        size={11.5}
-        color_by=>{lg::surface().ink_tertiary}
-        lines={1}
-      />
-    </ui::Col>
-    <ui::Box
-      ref_view={fn(v : view::View) {
-        v.pick(
-          fn() -> Int { if asking.get() { 2 } else if m.get().incompatible() { 1 } else { 0 } },
-          at_once=true,
-          fn(act : view::View, kind : Int) -> Unit {
-            act.row(true).gap(6.0).lines_up(view::Along::Middle)
-            if kind == 2 {
-              <lg::Button in={act} flat height={btn_h} pad_x={10.0} label="取消" on_press=>{asking.set(false)} />
-              <lg::Button
-                in={act}
-                flat
-                height={btn_h}
-                pad_x={10.0}
-                label="仅禁用"
-                on_press=>{
-                  asking.set(false)
-                  s.disable_mods([m.untracked().id], false)
-                }
-              />
-              <lg::Button
-                in={act}
-                flat
-                tint={lg::surface().danger}
-                height={btn_h}
-                pad_x={10.0}
-                label="连同依赖"
-                on_press=>{
-                  asking.set(false)
-                  s.disable_mods([m.untracked().id], true)
-                }
-              />
-            } else if kind == 1 {
-              act.show(fn() { m.get().fix_url != "" }, at_once=true, fn(y : view::View) -> Unit {
-                <lg::Button in={y} flat prominent height={btn_h} pad_x={10.0} label="一键更新" on_press=>{s.fix_mods([m.untracked().id])} />
-              })
-              <lg::Button
-                in={act}
-                flat
-                height={btn_h}
-                pad_x={10.0}
-                label="禁用"
-                on_press=>{
-                  if m.untracked().required_by.length() == 0 {
-                    s.disable_mods([m.untracked().id], false)
-                  } else {
-                    asking.set(true)
-                  }
-                }
-              />
-            } else {
-              act.show(fn() { m.get().update != "" }, at_once=true, fn(y : view::View) -> Unit {
-                <lg::Button in={y} flat prominent height={btn_h} pad_x={10.0} label="更新" on_press=>{s.update_mod(m.untracked().id)} />
-              })
-              <lg::Button in={act} flat height={btn_h} pad_x={10.0} label="配置" on_press=>{open_mod_config(s, m.untracked())} />
-              act.pick(fn() { confirm.get() }, at_once=true, fn(u : view::View, sure : Bool) -> Unit {
-                if sure {
-                  <lg::Button
-                    in={u}
-                    flat
-                    tint={lg::surface().danger}
-                    height={btn_h}
-                    pad_x={10.0}
-                    label="确认卸载"
-                    on_press=>{
-                      confirm.set(false)
-                      s.uninstall(m.untracked().id)
-                    }
-                  />
-                } else {
-                  <lg::Button in={u} flat height={btn_h} pad_x={10.0} label="卸载" on_press=>{confirm.set(true)} />
-                }
-              })
-            }
-          },
-        )
-      }}
-    />
-  </DualRow>
-}
-
-/// The top bar's install button and its popover (step 1 ↔ step 2 in place).
-fn InstallPicker(parent : view::View, root~ : view::View, s~ : model::Store) -> view::View {
-  lg::liquid_popover_node(
-    parent,
-    root,
-    fn() { s.install_open.get() },
-    fn(v : Bool) -> Unit {
-      s.install_open.set(v)
-      if !v {
-        s.drop_plan()
-      }
-    },
-    fn() { "安装 Mod" },
-    fn(trig : view::View, d : headless::Disclosure) -> Unit {
-      trig
-        .row(true)
-        .height(36.0)
-        .radius(18.0)
-        .padding((14.0, 0.0, 14.0, 0.0))
-        .lines_up(view::Along::Middle)
-        .lies_along(view::Lies::Middle)
-        .ground(fn() {
-          let base = lg::surface().accent
-          if d.pressed() {
-            lg::alpha(base, 0.82)
-          } else if d.hovered() {
-            lg::alpha(base, 0.92)
-          } else {
-            base
-          }
-        })
-      <Label in={trig} text="安装 Mod" size={13.5} weight={600} lines={1} color_by=>{lg::white} />
-    },
-    fn() { "安装新 Mod" },
-    fn(pop : view::View) -> Unit { install_popover_body(pop, s) },
-    placement=.BelowEnd,
-    width=440.0,
-    radius=pop_r,
-    pad=pop_pad,
-    anchor_size=(96.0, 36.0),
-    trigger_face=fn(bx : view::View) -> Unit {
-      <Label in={bx} text="安装 Mod" size={13.5} weight={600} lines={1} />
-    },
-  )
-}
-
-fn no_plan() -> model::Plan {
-  model::Plan::{
-    id: "",
-    archive: "",
-    name: "",
-    version: "",
-    target: "",
-    replaces: "",
-    adapted: false,
-    mappings: [],
-    conflicts: [],
-    skipped: [],
-    warnings: [],
-    files: 0,
-  }
-}
-
 fn pick_archive(s : model::Store) -> Unit {
   match hostapi::pick(.Files, hold=false) {
     Some(pk) =>
-      match pk.files() {
-        Some(files) => if files.length() > 0 { s.plan_bytes(files[0].name, files[0].bytes) }
-        None => ()
-      }
+    match pk.files() {
+      Some(files) => if files.length() > 0 { s.plan_bytes(files[0].name, files[0].bytes) }
+      None => ()
+    }
     None => ()
   }
 }
+let filter_keys : Array[String] = ["all","on","off","update","bad"]
 
-pub fn install_popover_body(pop : view::View, s : model::Store) -> Unit {
-  let url_field = ui::Field::new()
-  pop.gap(10.0)
-  pop.pick(fn() { s.install_step.get() }, at_once=true, fn(body : view::View, step : Int) -> Unit {
-    body.gap(14.0)
-    if step == 1 {
-      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={8.0}>
-        <Label text="安装新 Mod" size={15.0} weight={700} grow />
-        <lg::Badge label="步骤 1 / 2" tone={.Accent} />
-      </ui::Row>
-      <PopoverCard in={body}>
-        <ui::Box
-          ref_view={fn(wrap : view::View) {
-            let _ = lg::liquid_list_node(
-              wrap,
-              fn() {
-                [
-                  lg::LiquidListRow::new(
-                    title=if s.busy.get() == "planning" { "正在分析压缩包…" } else { "选择本地压缩包" },
-                    subtitle=".zip / .7z，先出安装计划，确认后才写入",
-                    chevron=true,
-                    disabled=s.busy.get() == "planning",
-                    on_press=fn() { pick_archive(s) },
-                  ),
-                ]
-              },
-              flat=true,
-            )
-          }}
-        />
-      </PopoverCard>
-      let _ = lg::liquid_text_field_node(
-        body,
-        url_field,
-        placeholder="或粘贴 GitHub Releases 链接",
-        label=fn() { "Mod 链接" },
-        flat=true,
-        show_label=false,
-        submitted=fn(t : String) -> Unit { s.plan_url(t) },
-      )
-      <ui::Row in={body} rigid align={.Middle} gap={8.0}>
-        <Label text="安装前会自动快照存档" size={12.0} secondary grow pad_left={8.0} />
-        <lg::Button
-          flat
-          prominent
-          height={btn_h}
-          pad_x={14.0}
-          label="解析链接"
-          on_press=>{s.plan_url(url_field.text())}
-          disabled_by=>{s.busy.get() == "planning"}
-        />
-      </ui::Row>
-    } else {
-      let plan = fn() -> model::Plan {
-        match s.plan.get() {
-          Some(p) => p
-          None => no_plan()
-        }
-      }
-      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={8.0}>
-        <Label text_by=>{"\{plan().name} \{plan().version}"} size={15.0} weight={700} grow />
-        <lg::Badge label="步骤 2 / 2" tone={.Accent} />
-      </ui::Row>
-      <ui::Row in={body} rigid align={.Middle} gap={8.0} pad_x={8.0} wrap line_gap={4.0}>
-        <Label text_by=>{plan().archive} size={12.5} secondary />
-        <lg::Badge label_by=>{"适用 SPT \{plan().target}"} tone={.Success} />
-        <ui::Show when=>{plan().adapted} at_once>
-          <lg::Badge label="已按当前布局调整" tone={.Accent} />
-        </ui::Show>
-      </ui::Row>
-      <Label text="将写入" size={12.0} weight={600} secondary pad_left={8.0} in={body} />
-      <PopoverCard in={body}>
-        <ui::Box
-          ref_view={fn(wrap : view::View) {
-            let _ = lg::liquid_list_node(
-              wrap,
-              fn() {
-                let out : Array[lg::LiquidListRow] = []
-                for mp in plan().mappings {
-                  out.push(lg::LiquidListRow::new(title=mp.to, subtitle="来自 \{mp.from}", value="\{mp.files} 个文件"))
-                }
-                out
-              },
-              flat=true,
-            )
-          }}
-        />
-      </PopoverCard>
-      body.show(fn() { plan().conflicts.length() > 0 || plan().warnings.length() > 0 }, at_once=true, fn(w : view::View) -> Unit {
-        <Label
-          in={w}
-          pad_left={8.0}
-          text_by=>{
-            let p = plan()
-            let lines : Array[String] = []
-            if p.conflicts.length() > 0 {
-              lines.push("\{p.conflicts.length()} 个文件已存在，安装时覆盖（原文件移到 .bunker/replaced）")
-            }
-            for x in p.warnings {
-              lines.push(x)
-            }
-            model::str_join(lines, "\n")
-          }
-          size={12.5}
-          color_by=>{lg::surface().warning}
-          wrap
-        />
+fn mods_page(p:view::View,s:model::Store,chosen:signals::Signal[String],protect:(()->Unit)->Unit)->Unit{
+  let query=ui::Field::new(text=s.mods_query.untracked())
+  let shown=signals::computed_ref(fn(_:Option[Array[model::ModItem]]){s.mods_shown()})
+  let current=fn()->Option[model::ModItem]{
+    let rows=shown.get()
+    let id=chosen.get()
+    for m in rows {if m.id==id {return Some(m)}}
+    if rows.length()>0 {Some(rows[0])} else {None}
+  }
+  let go=fn(id:String){chosen.set(id);s.mods_filter.set("all");s.mods_query.set("");query.set("")}
+  pane(p,fn(c){
+    desktop_ui::Input(c,field=query,label="搜索 Mod",placeholder="搜索名称、作者或目录",leading="search",clear=true,on_change=fn(t){s.mods_query.set(t)})
+    c.reacts(fn(){s.mods_query.get()},fn(q){if query.text()!=q {query.set(q)}})
+    desktop_ui::Select(c,label="筛选 Mod",options=fn(){
+      let names=["全部","已启用","已禁用","可更新","不兼容"]
+      let options:Array[desktop_ui::SelectOption]=[]
+      for j in 0..<5 {options.push(desktop_ui::SelectOption::new(filter_keys[j],names[j]))}
+      options
+    },value=fn(){Some(s.mods_filter.get())},on_change=fn(k){s.mods_filter.set(k)})
+    info(c,fn(){"显示 \{shown.get().length()} / 共 \{s.mods.get().length()} 个 Mod"})
+    let _ = c.box(fn(list){ list.fill(); list.list_uniform(fn(){shown.get().length()},56.0,fn(row,index){
+      row.switch_by(fn(){let a=shown.get();let j=index();if j>=0 && j<a.length(){Some(a[j])}else{None}},fn(r,item){
+        guard item is Some(m) else {return}
+        desktop_ui::Item(r,title=fn(){m.name},subtitle=fn(){mod_meta_text(m)},meta=fn(){if m.incompatible(){"不兼容"}else if !m.enabled{"已禁用"}else if m.update!=""{"可更新"}else{"已启用"}},selected=fn(){match current(){Some(x)=>x.id==m.id None=>false}},on_press=fn(){chosen.set(m.id)})
       })
-      <ui::Row in={body} rigid align={.Middle} gap={8.0}>
-        <lg::Button flat height={btn_h} pad_x={14.0} label="上一步" on_press=>{s.drop_plan()} />
-        <ui::Spacer />
-        <lg::Button
-          flat
-          prominent
-          height={btn_h}
-          pad_x={14.0}
-          label_by=>{if s.busy.get() == "installing" { "安装中…" } else { "确认安装" }}
-          disabled_by=>{s.busy.get() == "installing"}
-          on_press=>{
-            match s.plan.untracked() {
-              Some(pl) => s.install(pl.conflicts.length() > 0)
-              None => ()
-            }
-          }
-        />
-      </ui::Row>
-    }
+    },fill=true,bar=ui::tree_scroll_bar()) })
   })
+  let busy=fn(){s.busy.get()!=""}
+  let _ = p.box(fn(c){
+    c.fill()
+    pad(c)
+    line(c,fn(r){
+      strong(r,"Mod 管理")
+      gap(r)
+      action(r,"检查更新",fn(){s.check_updates()},off=busy)
+      action(r,"安装 Mod…",fn(){s.install_open.set(true)},off=busy)
+    })
+    c.show(busy,fn(r){info(r,fn(){"正在处理，请稍候…"})})
+    c.switch_by(current,fn(detail,item){
+      detail.fill()
+      guard item is Some(m) else {info(detail,fn(){"没有符合条件的 Mod"});return}
+      scroll(detail,fn(v){
+        v.padding((4.0,4.0,4.0,4.0))
+        section(v,fn(){m.name})
+        info(v,fn(){mod_meta_text(m)})
+        desktop_ui::Separator(v)
+        if m.incompatible(){
+          desktop_ui::Label(v,text=fn(){"与当前实例不兼容"},style=.Headline,ink=.Danger)
+          info(v,fn(){bad_words(m,spt_of(s))})
+        }
+        let confirm=signals::signal(false)
+        v.pick(fn(){confirm.get()},at_once=true,fn(a,asking){
+          a.gap(desktop_tokens::sp_8)
+          if asking {
+            info(a,fn(){"以下 Mod 依赖 "+m.name+"，单独禁用可能导致它们加载失败："+m.needed_by()})
+            line(a,fn(r){
+              action(r,"取消",fn(){confirm.set(false)})
+              action(r,"仅禁用",fn(){s.disable_mods([m.id],false)},off=busy)
+              action(r,"连同依赖一起禁用",fn(){s.disable_mods([m.id],true)},kind=.Ink,off=busy)
+            })
+          } else {
+            line(a,fn(r){
+              if m.incompatible() && m.fix_url!="" {action(r,"更新到兼容版本",fn(){s.fix_mods([m.id])},kind=.Ink,off=busy)}
+              else if m.update!="" {action(r,"更新到 "+m.update,fn(){s.update_mod(m.id)},kind=.Ink,off=busy)}
+              action(r,if m.enabled {"禁用"}else{"启用"},fn(){if m.enabled && m.required_by.length()>0 {confirm.set(true)}else{s.set_mod_enabled(m.id,!m.enabled)}},off=busy)
+              action(r,"配置",fn(){protect(fn(){open_mod_config(s,m)})})
+            })
+          }
+        })
+        if m.required_by.length()>0 {
+          strong(v,"受影响的 Mod")
+          for dep in m.required_by {desktop_ui::Item(v,title=fn(){dep.name},subtitle=fn(){"依赖 "+m.name},on_press=fn(){go(dep.id)})}
+        }
+        if m.requires.length()>0 {
+          strong(v,"依赖项")
+          for dep in m.requires {desktop_ui::Item(v,title=fn(){dep.name},on_press=fn(){go(dep.id)})}
+        }
+        info(v,fn(){model::str_join(m.roots,"\n")})
+        line(v,fn(end){gap(end);choice(end,"卸载…","将移除 "+m.name+" 的已安装文件。","确认卸载",fn(){s.uninstall(m.id)},off=busy)})
+      })
+    })
+  })
+  sheet(p,s.install_open,"安装 Mod",fn(v){
+    let url=ui::Field::new()
+    v.pick(fn(){s.install_step.get()},at_once=true,fn(a,step){
+      a.gap(desktop_tokens::sp_12)
+      if step==1 {
+        action(a,"选择本地压缩包",fn(){pick_archive(s)},kind=.Ink,off=busy)
+        muted(a,"支持 ZIP 和 7z，确认安装计划后才写入。")
+        desktop_ui::Input(a,field=url,label="Mod 链接",placeholder="GitHub Releases 链接")
+        action(a,"解析链接",fn(){s.plan_url(url.text())},off=busy)
+      }else{
+        a.switch_by(fn(){s.plan.get()},fn(t,plan){
+          guard plan is Some(pl) else {return}
+          t.gap(desktop_tokens::sp_12)
+          section(t,fn(){pl.name+" "+pl.version})
+          info(t,fn(){pl.archive+" → "+pl.target})
+          for mp in pl.mappings {desktop_ui::Item(t,title=fn(){mp.to},subtitle=fn(){mp.from},meta=fn(){"\{mp.files} 个文件"})}
+          if pl.conflicts.length()>0 {info(t,fn(){"以下文件将被覆盖，原件移至 .bunker/replaced：\n"+model::str_join(pl.conflicts,"\n")})}
+          for msg in pl.warnings {info(t,fn(){msg})}
+          line(t,fn(r){
+            action(r,"上一步",fn(){s.drop_plan()},off=busy)
+            action(r,if pl.conflicts.length()>0 {"确认覆盖并安装"}else{"确认安装"},fn(){s.install(pl.conflicts.length()>0)},kind=.Ink,off=busy)
+          })
+        })
+      }
+      a.show(busy,fn(x){info(x,fn(){"正在处理…"})})
+    })
+  })
+  p.reacts(fn(){s.install_open.get()},at_start=false,fn(open){if !open && s.plan.untracked().is_some(){s.drop_plan()}})
 }

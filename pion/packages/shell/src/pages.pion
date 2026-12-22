@@ -1,12 +1,10 @@
-// The Snapshots page (a quick-backup bar over the snapshot history with 2-step destructive confirmation)
-// and the Config page (a non-scrolling split pane with live file search beside a monospaced editor with syntax check).
-
-import "icons"
-import "lg"
+import "desktop_tokens"
+import "desktop_ui"
 import "model"
 import "signals"
 import "ui"
 import "view"
+import "hostapi"
 
 fn snap_kind_label(k : String) -> String {
   if k == "manual" {
@@ -19,393 +17,114 @@ fn snap_kind_label(k : String) -> String {
     k
   }
 }
-
-fn snap_kind_tone(k : String) -> lg::LiquidTone {
-  if k == "before_install" {
-    .Accent
-  } else if k == "before_restore" {
-    .Warning
-  } else {
-    .Neutral
+fn snapshots_page(p:view::View,s:model::Store)->Unit{
+  let selected=signals::signal("")
+  let current=fn()->Option[model::Snap]{
+    let xs=s.snapshots.get()
+    for sn in xs {if sn.id==selected.get(){return Some(sn)}}
+    if xs.length()>0 {Some(xs[0])}else{None}
   }
+  pane(p,fn(c){
+    let note=ui::Field::new()
+    strong(c,"新建存档快照")
+    desktop_ui::Input(c,field=note,label="快照备注",placeholder="备注，例如更新 Mod 前")
+    action(c,"立即备份",fn(){let t=model::str_trim(note.text());s.snapshot(if t=="" {"手动备份"}else{t});selected.set("")},kind=.Ink)
+    desktop_ui::Separator(c)
+    let _ = c.box(fn(list){ list.fill(); list.list_uniform(fn(){s.snapshots.get().length()},56.0,fn(row,index){
+      row.switch_by(fn(){let xs=s.snapshots.get();let j=index();if j>=0 && j<xs.length(){Some(xs[j])}else{None}},fn(r,sn){
+        guard sn is Some(x) else {return}
+        desktop_ui::Item(r,title=fn(){model::moment_text(x.created_at,s.tz_offset_min)},subtitle=fn(){if x.note!=""{x.note}else{snap_kind_label(x.kind)}},selected=fn(){match current(){Some(y)=>y.id==x.id None=>false}},on_press=fn(){selected.set(x.id)})
+      })
+    },fill=true,bar=ui::tree_scroll_bar()) })
+  })
+  p.switch_by(current,fn(c,item){
+    c.fill()
+    pad(c)
+    guard item is Some(sn) else {section(c,fn(){"暂无快照"});info(c,fn(){"备份当前存档后，可在这里查看和恢复角色。"});return}
+    section(c,fn(){if sn.note!="" {sn.note}else{snap_kind_label(sn.kind)}})
+    info(c,fn(){"\{model::moment_text(sn.created_at,s.tz_offset_min)}   /   \{sn.files} 个存档文件   /   \{model::bytes_text(sn.bytes)}"})
+    desktop_ui::Separator(c)
+    strong(c,"快照中的角色")
+    scroll(c,fn(v){for name in sn.characters {desktop_ui::Item(v,title=fn(){name},lead=.LeadAvatar(name))}})
+    desktop_ui::Separator(c)
+    strong(c,"回滚会恢复这份快照中的存档")
+    info(c,fn(){if s.server.get().state=="external" {"请在外部停止服务端，再刷新状态。回滚前会自动备份当前存档。"}else if running(s) {"请先停止服务端。回滚前会自动备份当前存档。"}else{"回滚前会自动备份当前存档。"}})
+    line(c,fn(r){
+      choice(r,"删除快照…","将永久删除快照 "+sn.id+"。当前游戏存档不受影响。","确认删除",fn(){s.delete_snapshot(sn.id)})
+      gap(r)
+      r.show(fn(){s.server.get().state=="external"},fn(b){action(b,"刷新状态",fn(){s.load_server()})})
+      r.show(fn(){s.server.get().state=="running" || s.server.get().state=="starting"},at_once=true,fn(b){choice(b,"停止服务端…","请确认已退出游戏。","停止服务端",fn(){s.stop_server()},kind=.Outline)})
+      choice(r,"回滚…","将先备份当前存档，再恢复 "+sn.id+"。","确认回滚",fn(){s.restore(sn.id)},kind=.Outline,off=fn(){running(s)})
+    })
+  })
 }
 
-pub fn snapshots_page(pg : view::View, s : model::Store, back : () -> Unit) -> Unit {
-  let note = ui::Field::new()
-  let take = fn() {
-    let t = note.text()
-    s.snapshot(if model::str_trim(t) == "" { "手动备份" } else { t })
-    note.set("")
+// The core reports JSON errors as 第 N 行第 M 列. Never infer a location for a general IO error.
+fn error_line(msg:String)->Int{
+  if !model::str_contains(msg,"第 ") {return 0}
+  let mut n=0
+  for j in 0..<msg.length(){
+    let ch=msg.code_unit_at(j)
+    if ch>=48 && ch<=57 {n=n*10+(ch-48);if n>10000000{return 0}}else if n>0 {return n}
   }
-  <lg::PageShell
-    in={pg}
-    top_edge_blur={true}
-    leading={fn(l : view::View) -> Unit { <PageTitle in={l} title="存档快照" on_back={back} /> }}
-    trailing={fn(tr : view::View) -> Unit { <WindowPills in={tr} /> }}
-  >
-    <ui::Col pad_x={24.0} gap={18.0}>
-      <ui::Row align={.Middle} gap={10.0}>
-        <ui::Box
-          grow={1.0}
-          min_width={0.0}
-          ref_view={fn(v : view::View) {
-            let _ = lg::liquid_text_field_node(
-              v,
-              note,
-              placeholder="新快照的备注，例如：实验室撤离前、更新 Mod 前",
-              label=fn() { "快照备注" },
-              flat=true,
-              show_label=false,
-              clearable=true,
-              submitted=fn(_t : String) -> Unit { take() },
-            )
-          }}
-        />
-        <lg::Button flat prominent height={36.0} pad_x={16.0} label="立即备份" on_press=>{take()} />
-      </ui::Row>
-      <lg::SurfaceSection
-        header="快照历史"
-        footer={fn() { "共 \{s.snapshots.get().length()} 份 · 回滚前会先自动备份当前存档；服务端运行时不能回滚" }}
-        pad={0.0}
-        pad_y={4.0}
-      >
-        <ui::Box
-          ref_view={fn(list : view::View) {
-            list.show(fn() { s.snapshots.get().length() == 0 }, at_once=true, fn(empty : view::View) -> Unit {
-              <SectionRow in={empty}>
-                <Label text="还没有存档快照。" size={14.0} secondary />
-              </SectionRow>
-            })
-            list.each(
-              fn() { s.snapshots.get() },
-              fn(sn : model::Snap) -> String { sn.id },
-              fn(slot : view::View, sn : signals::Signal[model::Snap]) -> Unit {
-                slot.show(
-                  fn() {
-                    let all = s.snapshots.get()
-                    all.length() > 0 && all[0].id != sn.get().id
-                  },
-                  at_once=true,
-                  fn(d : view::View) -> Unit { <Divider in={d} /> },
-                )
-                snap_row(slot, s, sn)
-              },
-            )
-          }}
-        />
-      </lg::SurfaceSection>
-      <ui::Spacer height={24.0} />
-    </ui::Col>
-  </lg::PageShell>
+  0
 }
-
-fn snap_row(parent : view::View, s : model::Store, sn : signals::Signal[model::Snap]) -> Unit {
-  let confirm_restore = signals::signal(false)
-  let confirm_delete = signals::signal(false)
-  let srv_running = fn() -> Bool {
-    let st = s.server.get().state
-    st == "ready" || st == "starting"
-  }
-  <DualRow in={parent} pad_x_right={14.0} pad_y={12.0}>
-    <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={4.0}>
-      <ui::Row align={.Middle} gap={8.0} wrap line_gap={4.0}>
-        <icons::Icon name="archive" size={16.0} color_by=>{ink2()} />
-        <Label text_by=>{if sn.get().note != "" { sn.get().note } else { sn.get().id }} size={14.5} weight={600} />
-        <ui::Box
-          ref_view={fn(b : view::View) -> Unit {
-            b.pick(fn() { sn.get().kind }, at_once=true, fn(slot : view::View, kind : String) -> Unit {
-              <lg::Badge in={slot} label={snap_kind_label(kind)} tone={snap_kind_tone(kind)} />
-            })
-          }}
-        />
-      </ui::Row>
-      <Label
-        text_by=>{
-          let cur = sn.get()
-          "\{model::moment_text(cur.created_at, s.tz_offset_min)} · \{cur.files} 个文件（\{model::bytes_text(cur.bytes)}） · \{model::str_join(cur.characters, "、")}"
-        }
-        size={12.5}
-        tabular
-        secondary
-        wrap
-        pad_left={24.0}
-      />
-    </ui::Col>
-    <ui::Box
-      ref_view={fn(v : view::View) {
-        v.row(true).gap(6.0)
-        v.pick(fn() { confirm_restore.get() }, at_once=true, fn(a : view::View, sure : Bool) -> Unit {
-          if sure {
-            <lg::Button
-              in={a}
-              flat
-              prominent
-              height={btn_h}
-              pad_x={10.0}
-              label="确认回滚"
-              disabled_by={srv_running}
-              on_press=>{
-                if !srv_running() {
-                  confirm_restore.set(false)
-                  s.restore(sn.untracked().id)
-                }
-              }
-            />
-          } else {
-            <lg::Button
-              in={a}
-              flat
-              height={btn_h}
-              pad_x={10.0}
-              label="回滚"
-              disabled_by={srv_running}
-              on_press=>{
-                if !srv_running() {
-                  confirm_delete.set(false)
-                  confirm_restore.set(true)
-                }
-              }
-            />
-          }
+fn config_page(p:view::View,s:model::Store,dirty:signals::Signal[Bool],protect:(()->Unit)->Unit)->Unit{
+  let shown=signals::computed_ref(fn(_:Option[Array[model::ConfigFile]]){s.configs_shown()})
+  let editor=ui::Field::new()
+  pane(p,fn(c){
+    desktop_ui::Input(c,field=ui::Field::new(text=s.config_query.untracked()),label="筛选配置",placeholder="筛选配置或 Mod",leading="search",clear=true,on_change=fn(q){s.config_query.set(q)})
+    info(c,fn(){"显示 \{shown.get().length()} / 共 \{s.configs.get().length()} 个文件"})
+    let _ = c.box(fn(list){ list.fill(); list.list_uniform(fn(){shown.get().length()},56.0,fn(row,index){
+      row.switch_by(fn(){let xs=shown.get();let j=index();if j>=0 && j<xs.length(){Some(xs[j])}else{None}},fn(r,item){
+        guard item is Some(f) else {return}
+        desktop_ui::Item(r,title=fn(){model::str_basename(f.path)},subtitle=fn(){f.owner},selected=fn(){s.config_path.get()==f.path},on_press=fn(){if f.path!=s.config_path.untracked() || !s.config_ready.untracked(){protect(fn(){s.open_config(f.path)})}})
+      })
+    },fill=true,bar=ui::tree_scroll_bar()) })
+  })
+  let _ = p.box(fn(c){
+    c.fill()
+    pad(c)
+    c.reacts(fn(){(s.config_path.get(),s.config_text.get(),s.config_ready.get())},fn(data){editor.set(if data.2 {data.1}else{""});dirty.set(false)})
+    line(c,fn(r){
+      let _ = r.box(fn(t){t.fill();section(t,fn(){let path=s.config_path.get();if path=="" {"选择配置文件"}else{model::str_basename(path)}})})
+      r.show(fn(){dirty.get()},fn(v){strong(v,"未保存")})
+    })
+    info(c,fn(){s.config_path.get()})
+    c.pick(fn(){s.config_ready.get()},at_once=true,fn(w,ready){
+      w.fill()
+      if !ready {info(w,fn(){if s.config_path.get()=="" {"从左侧选择 JSON、JSONC 或 CFG 文件。"}else{"正在读取文件，读取失败时可重新选择。"}});return}
+      desktop_ui::Surface(w,kind=.Well,children=fn(v){
+        v.fill().padding((12.0,12.0,12.0,12.0)).clips(true)
+        ui::field(v,editor,placeholder="配置内容",font_size=13.0,max_lines=0,mono=true,enter_sends=false,label="配置内容",edited=fn(text){
+          dirty.set(text!=s.config_text.untracked())
+          s.config_check.set("")
+          s.check_config(text)
+        },colors_by=fn(){let th=desktop_tokens::theme(v);(th.ink,th.ink,th.accent)}).fill()
+      })
+    })
+    c.switch_by(fn(){s.config_check.get()},fn(v,msg){
+      if msg=="" || msg=="ok" {return}
+      v.gap(desktop_tokens::sp_8)
+      desktop_ui::Label(v,text=fn(){msg},ink=.Danger,wrap=true,max_lines=3)
+      let n=error_line(msg)
+      if n>0 {
+        action(v,"定位第 \{n} 行",fn(){
+          let text=editor.text()
+          let mut line_no=1
+          let mut pos=0
+          while line_no<n && pos<text.length(){if text.code_unit_at(pos)==10 {line_no+=1};pos+=1}
+          editor.set(text,caret=pos)
+          editor.focus()
         })
-        v.pick(fn() { confirm_delete.get() }, at_once=true, fn(a : view::View, sure : Bool) -> Unit {
-          if sure {
-            <lg::Button
-              in={a}
-              flat
-              tint={lg::surface().danger}
-              height={btn_h}
-              pad_x={10.0}
-              label="确认删除"
-              on_press=>{
-                confirm_delete.set(false)
-                s.delete_snapshot(sn.untracked().id)
-              }
-            />
-          } else {
-            <lg::Button
-              in={a}
-              flat
-              height={btn_h}
-              pad_x={10.0}
-              label="删除"
-              on_press=>{
-                confirm_restore.set(false)
-                confirm_delete.set(true)
-              }
-            />
-          }
-        })
-      }}
-    />
-  </DualRow>
-}
-
-pub fn config_page(pg : view::View, s : model::Store, back : () -> Unit) -> Unit {
-  let editor = ui::Field::new()
-  let search = ui::Field::new()
-  let dirty = signals::signal(false)
-  let shown_configs = signals::computed_ref(fn(_ : Option[Array[model::ConfigFile]]) { s.configs_shown() })
-  <lg::PageShell
-    in={pg}
-    scrollable={false}
-    top_edge_blur={true}
-    leading={fn(l : view::View) -> Unit { <PageTitle in={l} title="配置文件" on_back={back} /> }}
-    trailing={fn(tr : view::View) -> Unit { <WindowPills in={tr} /> }}
-  >
-    <ui::Box
-      ref_view={fn(split : view::View) {
-        split
-          .fill()
-          .padding((24.0, 62.0, 24.0, 24.0))
-        split.reacts(fn() { s.config_text.get() }, fn(txt : String) -> Unit {
-          editor.set(txt)
-          dirty.set(false)
-        })
-        // One solid surface: the searchable file list and the monospaced editor side by side, 0.5pt hairline between.
-        let _ = split.box(fn(pane : view::View) -> Unit {
-          pane
-            .fill()
-            .row(true)
-            .radius(28.0)
-            .ground(fn() { lg::surface().card })
-            .edge(fn() { (lg::hairline_w, lg::surface().separator) })
-            .clips(true)
-          let _ = pane.box(fn(left : view::View) -> Unit {
-            left
-              .width(fn() { Some(if is_narrow(left) { 236.0 } else { 284.0 }) })
-              .height_share(1.0)
-              .shrink(0.0)
-              .min_height(0.0)
-            let _ = left.box(fn(top : view::View) -> Unit {
-              top.padding((12.0, 12.0, 12.0, 14.0)).gap(8.0)
-              <Label
-                in={top}
-                text_by=>{
-                  let shown = shown_configs.get().length()
-                  let total = s.configs.get().length()
-                  if shown == total {
-                    "配置文件 · \{total}"
-                  } else {
-                    "显示 \{shown} / 共 \{total}"
-                  }
-                }
-                size={12.0}
-                weight={600}
-                tabular
-                secondary
-                pad_left={8.0}
-              />
-              let _ = lg::liquid_search_bar_node(
-                top,
-                search,
-                placeholder="筛选配置或 Mod",
-                label=fn() { "筛选配置" },
-                flat=true,
-                edited=fn(q : String) -> Unit { s.config_query.set(q) },
-                on_clear=fn() -> Unit { s.config_query.set("") },
-              )
-            })
-            let _ = left.box(fn(list_wrap : view::View) -> Unit {
-              list_wrap.fill()
-              let _ = ui::scroll_box(list_wrap, fn(c : view::View) -> Unit {
-                c.padding((10.0, 2.0, 10.0, 12.0)).gap(2.0)
-                c.show(fn() { shown_configs.get().length() == 0 }, at_once=true, fn(empty : view::View) -> Unit {
-                  <ui::Box in={empty} pad={10.0}>
-                    <Label text="没有匹配的配置文件。" size={12.5} secondary />
-                  </ui::Box>
-                })
-                c.each(
-                  fn() { shown_configs.get() },
-                  fn(cf : model::ConfigFile) -> String { cf.path },
-                  fn(slot : view::View, cf : signals::Signal[model::ConfigFile]) -> Unit {
-                    <PlainRow
-                      in={slot}
-                      title_by=>{model::str_basename(cf.get().path)}
-                      subtitle_by=>{"\{cf.get().owner} · \{model::bytes_text(cf.get().bytes)}"}
-                      active_by=>{s.config_path.get() == cf.get().path}
-                      radius={12.0}
-                      on_press=>{s.open_config(cf.untracked().path)}
-                    />
-                  },
-                )
-              })
-            })
-          })
-          let _ = pane.box(fn(sep : view::View) -> Unit {
-            sep
-              .width(lg::hairline_w)
-              .height_share(1.0)
-              .shrink(0.0)
-              .ground(fn() { lg::surface().separator })
-          })
-          let _ = pane.box(fn(right : view::View) -> Unit {
-            right.fill().padding((20.0, 18.0, 20.0, 16.0)).gap(12.0)
-            let c = right
-            <ui::Row in={c} align={.Middle} gap={8.0}>
-              <ui::Col width={0.0} grow={1.0} min_width={0.0} gap={2.0}>
-                <Label
-                  text_by=>{
-                    let p = s.config_path.get()
-                    if p != "" { model::str_basename(p) } else { "配置编辑器" }
-                  }
-                  size={15.0}
-                  weight={600}
-                />
-                <Label
-                  text_by=>{
-                    let p = s.config_path.get()
-                    if p != "" { p } else { "从左侧选择一个配置文件" }
-                  }
-                  size={12.0}
-                  secondary
-                  lines={1}
-                />
-              </ui::Col>
-              <ui::Show when=>{dirty.get()} at_once>
-                <lg::Badge label="未保存" tone={.Warning} dot />
-              </ui::Show>
-            </ui::Row>
-            <ui::Box
-              in={c}
-              ref_view={fn(well : view::View) {
-                well
-                  .grow(1.0)
-                  .basis(0.0)
-                  .min_height(160.0)
-                  .radius(12.0)
-                  .ground(fn() { lg::surface().code_bg })
-                  .edge(fn() { (lg::hairline_w, lg::surface().separator) })
-                  .padding((14.0, 12.0, 14.0, 12.0))
-                  .clips(true)
-                let ed = ui::field(
-                  well,
-                  editor,
-                  placeholder="选择配置文件后在这里编辑 JSON / JSONC / CFG",
-                  font_size=13.0,
-                  max_lines=0,
-                  mono=true,
-                  enter_sends=false,
-                  label="配置内容",
-                  edited=fn(t : String) -> Unit {
-                    dirty.set(t != s.config_text.untracked())
-                    s.check_config(t)
-                  },
-                  colors_by=fn() { (lg::surface().ink, lg::surface().ink_secondary, lg::surface().accent) },
-                )
-                ed.grow(1.0)
-              }}
-            />
-            <ui::Row in={c} align={.Middle} gap={8.0}>
-              <Label
-                text_by=>{
-                  let chk = s.config_check.get()
-                  if chk == "" {
-                    "保存时自动校验语法，并把原文件留作 .bak"
-                  } else if chk == "ok" {
-                    "语法校验通过"
-                  } else {
-                    chk
-                  }
-                }
-                size={12.5}
-                color_by=>{
-                  let chk = s.config_check.get()
-                  if chk == "ok" {
-                    lg::surface().positive
-                  } else if chk == "" {
-                    ink2()
-                  } else {
-                    lg::surface().danger
-                  }
-                }
-                wrap
-              />
-              <lg::Button
-                flat
-                height={btn_h}
-                pad_x={12.0}
-                label="撤销修改"
-                disabled_by=>{!dirty.get()}
-                on_press=>{
-                  editor.set(s.config_text.untracked())
-                  dirty.set(false)
-                  s.config_check.set("")
-                }
-              />
-              <lg::Button
-                flat
-                prominent
-                height={btn_h}
-                pad_x={12.0}
-                label="校验并保存"
-                disabled_by=>{s.config_path.get() == "" || !dirty.get()}
-                on_press=>{s.save_config(editor.text())}
-              />
-            </ui::Row>
-          })
-        })
-      }}
-    />
-  </lg::PageShell>
+      }
+    })
+    desktop_ui::Separator(c)
+    line(c,fn(r){
+      muted(r,"保存前校验，原文件备份为 .bak")
+      gap(r)
+      action(r,"撤销修改",fn(){editor.set(s.config_text.untracked());dirty.set(false);s.config_check.set("")},kind=.Ghost,off=fn(){!dirty.get()})
+      action(r,"校验并保存",fn(){s.save_config(editor.text())},kind=.Ink,off=fn(){!s.config_ready.get() || !dirty.get()})
+    })
+  })
 }

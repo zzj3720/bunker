@@ -1,8 +1,8 @@
 # Bunker
 
-开源的 SPT（Single Player Tarkov）桌面启动器与 Mod 管理器。界面用 [Pion](https://github.com/AFK-surf/pion) + [invar](https://github.com/AFK-surf/invar)（Liquid Glass 液态玻璃原生 GPU 自绘 UI，Windows 上是 Direct3D 11 / DirectWrite 原生宿主，支持深浅外观切换），本地逻辑在 Rust 写的 core 里，两者编译进同一个 `Bunker.exe`，没有 Electron、没有 Web 运行时、没有后台服务。
+开源的 SPT（Single Player Tarkov）桌面启动器与 Mod 管理器。界面用 [Pion](https://github.com/AFK-surf/pion) + [invar](https://github.com/AFK-surf/invar)（Invar Desktop原生 GPU 自绘 UI，Windows 上是 Direct3D 11 / DirectWrite 原生宿主，支持深浅外观切换），本地逻辑在 Rust 写的 core 里，两者编译进同一个 `Bunker.exe`，没有 Electron、没有 Web 运行时、没有后台服务。
 
-An open-source desktop launcher and mod manager for SPT (Single Player Tarkov): a native Pion + invar Liquid Glass window (drawn on the GPU) with a Rust core linked into the same executable.
+An open-source desktop launcher and mod manager for SPT (Single Player Tarkov): a native Pion + Invar Desktop window (drawn on the GPU) with a Rust core linked into the same executable.
 
 ## 功能
 
@@ -32,14 +32,14 @@ bunker/
 │   ├── cmd/shots         离屏出图：invar 的 Metal 渲染器按 3x 画出各页面和弹层
 │   ├── packages/corelink C 桩：core 的应答进队列并立即唤醒窗口（mb_host_wake_now）
 │   ├── packages/model    状态（signals）和对 core 的请求
-│   └── packages/shell    界面（Pion-JSX + invar `lg`）：SplitShell 侧栏 + 四个 PageShell 页面、四个弹层（同一弹层内逐步切换）
+│   └── packages/shell    界面（Pion-JSX + Invar Desktop），顶部导航、出战页和三个列表详情页
 ├── assets/               Windows 资源：MBUI_ENV（MBUI_APP_ID=Bunker，着色器缓存到磁盘）
 └── tools/                deps.sh（按固定提交拉 AFK-surf/invar 到 pion/deps/invar）、check.sh、build-win.sh、win-cc.c
 ```
 
 core 在自己的线程上处理每个请求，应答和事件（服务端日志、服务端状态、游戏进程）进 `core_link.c` 的队列并唤醒窗口，窗口在下一帧前（`ui::on_before_frame`）取走，没有定时轮询。UI 只读写 signals，构建期不调 core。
 
-界面按 invar `packages/lg` 的苹果两层结构：页面内容是实色的（`lg::surface()` 色板、`SurfaceCard` / `SurfaceSection` / `liquid_list_node`，里面的按钮都是 flat），液态玻璃只用在浮在上面的东西：顶栏药丸、搜索和筛选条、启动按钮、弹层和提示。
+界面使用 [Invar Desktop](https://github.com/AFK-surf/invar-component) 的控件和主题。开局前明确列出不兼容的插件和受影响的 Mod。存档回滚需要先停服，配置文件编辑支持校验和错误行定位。
 
 ## 构建（Windows）
 
@@ -59,7 +59,7 @@ PIONC=pionc2 sh tools/check.sh                          # UI：静态门禁（�
 pionc2 build -o out/bunker_shots pion/cmd/shots && BUNKER_SHOTS=shots out/bunker_shots   # macOS：3x 离屏预览图
 ```
 
-UI 的 Tester 门禁（`pion/packages/shell/src/shell_test.pion`）对四个页面 × 深浅色 × 宽窄窗口和每个弹层的每一步跑 `lg::assert_apple_ui`：玻璃不叠玻璃、内容层玻璃不超过 45%、滚动区没有失效、同心圆角、热区和文字不溢出。
+界面测试覆盖四个页面、深浅主题、窗口宽度、服务端状态、弹层和破坏性操作确认，使用 `desktop_audit::assert_desktop_native` 检查布局。
 
 CI（`.github/workflows/ci.yml`）在 GitHub 免费 runner 上跑 core 的测试。
 
