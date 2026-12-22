@@ -1,0 +1,74 @@
+// Keep line offsets while replacing comments and trailing commas for syntax diagnostics.
+fn jsonc_text(s : String) -> String {
+  let out = StringBuilder::new()
+  let mut quoted = false
+  let mut escaped = false
+  let mut line = false
+  let mut block = false
+  let mut comma = false
+  let mut last = 0
+  let mut i = 0
+  while i < s.length() {
+    let c = s.code_unit_at(i)
+    let next = if i+1 < s.length() { s.code_unit_at(i+1) } else { 0 }
+    i += 1
+    if quoted {
+      out.write_byte(c as Byte)
+      if escaped {
+        escaped = false
+      } else {
+        if c == 92 {
+          escaped = true
+        } else {
+          if c == 34 {
+            quoted = false
+          }
+        }
+      }
+      continue
+    }
+    if block {
+      if c == 42 && next == 47 {
+        block = false
+        i += 1
+        out.write_byte(32 as Byte)
+      }
+      if c == 10 { out.write_byte(10 as Byte) }
+      continue
+    }
+    if line {
+      if c == 10 {
+        line = false
+        out.write_byte(10 as Byte)
+      }
+      continue
+    }
+    if c == 47 && next == 47 {
+      line = true
+      i += 1
+      continue
+    }
+    if c == 47 && next == 42 {
+      block = true
+      i += 1
+      continue
+    }
+    if comma && c > 32 {
+      if c != 93 && c != 125 { out.write_byte(44 as Byte) }
+      comma = false
+    }
+    if c == 44 {
+      if last == 123 || last == 91 || last == 44 {
+        return s
+      }
+      comma = true
+      last = 44
+      continue
+    }
+    if c > 32 { last = c }
+    if c == 34 { quoted = true }
+    out.write_byte(c as Byte)
+  }
+  if block || comma { return s }
+  out.to_string()
+}

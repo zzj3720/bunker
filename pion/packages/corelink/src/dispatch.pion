@@ -1,0 +1,71 @@
+import "hostapi"
+import "model"
+
+fn dispatch(e : Engine, q : hostapi::JsonValue, data : Bytes, emit : (String) -> Unit) -> hostapi::JsonValue {
+  let op = model::jstr(q, "op")
+  if op == "init" || starts(op, "instances.") || starts(op, "settings.") { return registry(e.data, q) }
+  let root = model::jstr(q, "instance")
+  if op == "config.check" { return config(root, q) }
+  if root == "" || !dir(root) { return fail("实例目录不存在") }
+  if has(["mods.set_enabled", "mods.disable", "mods.uninstall", "mods.install", "mods.fix_update", "snapshots.restore"], op) {
+    let st = status(e, root)
+    if owned(st) || model::jstr(st, "state") == "external" { return fail("请先停止服务端") }
+  }
+  match op {
+    "profiles.list" => profiles(root)
+    "profiles.remote"|"profiles.create"|"profiles.editions" => remote(root, q)
+    "mods.list" => mod_list(root)
+    "mods.set_enabled"|"mods.disable"|"mods.uninstall" => manage(root, q)
+    "mods.plan_file"|"mods.plan_bytes"|"mods.plan_url" => plan_mod(root, q, data)
+    "mods.install"|"mods.cancel_plan" => install(root, q)
+    "mods.check_updates" => updates(root)
+    "mods.fix_update" => fix_update(root, model::jstr(q, "id"))
+    "cache.clean" => clean_cache(root)
+    _ => {
+      if starts(op, "snapshots.") { return snapshots(root, q) }
+      if starts(op, "config.") { return config(root, q) }
+      if starts(op, "server.") {
+        let v = server(e, root, q, emit)
+        if op == "server.stop" && error(v) == "" { finish_pending(e, root, false, emit) }
+        return v
+      }
+      fail("未知操作："+op)
+    }
+  }
+}
+
+pub fn handle(e : Engine, id : Int64, text : String, data : Bytes, emit : (String) -> Unit) -> Unit {
+  let q = parse(text)
+  if id == 0L {
+    event(e, q, emit)
+    return
+  }
+  let req = hostapi::JsonValue::JNumber(id.to_double())
+  if model::jstr(q, "op") == "game.launch" {
+    let root = model::jstr(q, "instance")
+    if !valid(root) {
+      reply(req, fail("实例缺少游戏或服务端"), emit)
+      return
+    }
+    let st = status(e, root)
+    if model::jstr(st, "state") == "external" || model::jstr(st, "state") == "running" {
+      reply(req, launch(e, root, q, false, emit), emit)
+      return
+    }
+    if model::jint(model::jget(e.pending, root), "id") > 0 {
+      reply(req, fail("正在启动"), emit)
+      return
+    }
+    let start = model::jstr(st, "state") != "starting"
+    if start {
+      let r = server(e, root, obj([("op", js("server.start"))]), emit)
+      if error(r) != "" {
+        reply(req, r, emit)
+        return
+      }
+    }
+    put(e.pending, root, obj([("id", req), ("request", q), ("started", jb(start))]))
+    return
+  }
+  reply(req, dispatch(e, q, data, emit), emit)
+}

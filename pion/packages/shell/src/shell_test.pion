@@ -240,3 +240,19 @@ test "syntax diagnostics with and without line numbers" {
   debug_assert(error_line("JSON 语法错误：第 23 行第 4 列")==23,"line before column")
   debug_assert(error_line("保存失败")==0,"no fabricated line")
 }
+
+test "tray quit requests a clean exit only for its own menu action" {
+  let s = model::Store::demo()
+  let exits = [0]
+  let t = ui::Tester::tree(fn(root : view::View) {
+    bunker_app(root, s, quit=fn(){exits[0] += 1})
+  }, w=1000.0, h=620.0)
+  t.run_for(400.0)
+  t.post("system", "{\"menu\":\"other\"}")
+  t.run_for(100.0)
+  debug_assert(exits[0] == 0, "ignore other messages")
+  t.post("system", "{\"menu\":\"bunker.quit\",\"wid\":0}")
+  t.run_for(100.0)
+  debug_assert(exits[0] == 1, "request exit")
+  t.dispose()
+}

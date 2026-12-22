@@ -31,3 +31,10 @@ if [ "$(git -C "$UI" rev-parse HEAD 2>/dev/null || true)" != "$SUITE" ]; then
 fi
 git -C "$UI" show HEAD:pion.toml | sed -E 's@\{ git = "https://github.com/AFK-surf/invar.git", rev = "'$REV'", subdir = "packages/([^"]+)" \}@{ path = "../invar/packages/\1" }@g' > "$UI/pion.toml.tmp"
 mv "$UI/pion.toml.tmp" "$UI/pion.toml"
+
+if [ "$(uname -s)" = Darwin ] && [ ! -f "$ROOT/pion/deps/json.hpp" ]; then
+  file="$ROOT/pion/deps/json.hpp"
+  curl -fsSL https://raw.githubusercontent.com/nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp -o "$file.tmp"
+  echo "aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63  $file.tmp" | shasum -a 256 -c -
+  mv "$file.tmp" "$file"
+fi

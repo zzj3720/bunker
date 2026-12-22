@@ -1,0 +1,67 @@
+import "hostapi"
+import "model"
+
+// A rate-limited releases API can still be served by the public Atom feed and asset links.
+fn after_marker(s : String, needle : String, pos : Int) -> Int {
+  let mut i = pos
+  while i+needle.length() <= s.length() {
+    if s.code_unit_at(i) == needle.code_unit_at(0) && s.slice(i, i+needle.length()) == needle {
+      return i+needle.length()
+    }
+    i += 1
+  }
+  -1
+}
+
+fn between(s : String, left : String, right : String) -> String {
+  let a = after_marker(s, left, 0)
+  if a < 0 { return "" }
+  let b = after_marker(s, right, a)
+  if b < 0 { return "" }
+  s.slice(a, b-right.length())
+}
+
+fn links(repo : String, tag : String, page : String) -> Array[hostapi::JsonValue] {
+  let assets : Array[hostapi::JsonValue] = []
+  let start = "/"+repo+"/releases/download/"+tag+"/"
+  let mut pos = 0
+  while true {
+    let a = after_marker(page, start, pos)
+    if a < 0 { break }
+    let b = after_marker(page, "\"", a)
+    if b < 0 { break }
+    pos = b
+    let n = page.slice(a, b-1)
+    if leaf(n) && found(n, "[.](zip|7z)$") {
+      assets.push(obj([("name", js(n)), ("browser_download_url", js("https://github.com"+start+n))]))
+    }
+  }
+  assets
+}
+
+fn web_releases(repo : String, wanted : String, many : Bool) -> Array[hostapi::JsonValue] {
+  let base = "https://github.com/"+repo+"/releases"
+  let feed = if wanted == "" { string_of(get("http", base+".atom", "")) } else { "<entry>/releases/tag/"+wanted+"\"</entry>" }
+  let out : Array[hostapi::JsonValue] = []
+  let mut i = 0
+  for _ in 0..<10 {
+    let a = after_marker(feed, "<entry>", i)
+    if a < 0 { break }
+    i = after_marker(feed, "</entry>", a)
+    if i < 0 { break }
+    let entry = feed.slice(a, i)
+    let tag = between(entry, "/releases/tag/", "\"")
+    if !leaf(tag) { continue }
+    let assets = links(repo, tag, string_of(get("http", base+"/expanded_assets/"+tag, "")))
+    if assets.length() == 0 { continue }
+    out.push(obj([("tag_name", js(tag)), ("name", js(between(entry, "<title>", "</title>"))), ("assets", arr(assets))]))
+    if !many { break }
+  }
+  out
+}
+
+test "expanded release links stay on the selected repository" {
+  let page = "href=\"/demo/mod/releases/download/v2/demo.zip\" href=\"/demo/other/releases/download/v2/other.zip\""
+  let xs = links("demo/mod", "v2", page)
+  debug_assert(xs.length() == 1 && model::jstr(xs[0], "name") == "demo.zip", "asset scope")
+}

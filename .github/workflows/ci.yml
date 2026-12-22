@@ -1,32 +1,32 @@
-# Bunker's CI on GitHub's free runners: the Rust core's unit and end-to-end tests (Windows, where it runs).
-# The Pion UI is gated by `sh tools/check.sh` (pionc check + Tester gates) and built by `tools/build-win.sh`
-# on our own machines (pionc is not packaged for CI runners).
 name: ci
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
-
+permissions:
+  contents: read
 jobs:
-  core:
-    runs-on: windows-latest
-    timeout-minutes: 20
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
-        working-directory: core
     steps:
-      - run: git config --global core.autocrlf false
-        working-directory: ${{ github.workspace }}
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            core/target
-          key: core-${{ runner.os }}-${{ hashFiles('core/Cargo.lock', 'core/Cargo.toml') }}
-          restore-keys: core-${{ runner.os }}-
-      - name: cargo test
-        run: cargo test --no-fail-fast
+      - name: Install verified Pion SDK
+        run: bash tools/toolchain.sh
+      - name: Fetch pinned Invar packages
+        run: sh tools/deps.sh
+      - name: Build static archive and compression libraries
+        run: sh tools/native.sh
+      - name: Test backend against isolated game, plugin and archive fixtures
+        run: sh tools/test-win.sh
+      - name: Test model and UI
+        run: |
+          export PION_WIN_ABI=msvc CC="$(cygpath -w '/c/Program Files/LLVM/bin/clang.exe')" CXX="$(cygpath -w '/c/Program Files/LLVM/bin/clang++.exe')"
+          export CPATH="$(cygpath -w "$PION_SRC/share/pion/runtime")"
+          sh tools/check.sh
+      - name: Build single executable
+        run: sh tools/build-win.sh

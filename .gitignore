@@ -2,6 +2,5 @@
 /dist/
 pion/deps/
 /shots/
-core/target/
 *.log
 *.exe

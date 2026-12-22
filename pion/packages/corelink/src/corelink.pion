@@ -1,36 +1,131 @@
-// Bridge to Rust bunker_core via C shim (`native/core_link.c`).
+import "hostapi"
+import "model"
 
-extern "C" fn c_core_init(dir : Ptr, dir_len : Int64) -> Int = "pion_bunker_core_init"
-extern "C" fn c_core_send(
-  id : Int64,
-  json : Ptr,
-  json_len : Int64,
-  data : Ptr,
-  data_len : Int64,
-) -> Unit = "pion_bunker_core_send"
-extern "C" fn c_core_poll_has() -> Int = "pion_bunker_core_poll_has"
-extern "C" fn c_core_poll_json() -> Ptr = "pion_bunker_core_poll_json"
+extern "C" fn native_io(p : Ptr, n : Int64, b : Ptr, k : Int64) -> Ptr = "bk_native"
 
-pub fn init(data_dir : String) -> Bool {
-  c_core_init(str_data_ptr(data_dir), data_dir.length().to_int64()) == 0
-}
+fn js(s : String) -> hostapi::JsonValue { hostapi::JsonValue::JString(s) }
 
-pub fn call(id : Int64, json : String, data : Bytes) -> Unit {
-  c_core_send(
-    id,
-    str_data_ptr(json),
-    json.length().to_int64(),
-    bytes_data_ptr(data),
-    data.length().to_int64(),
-  )
-}
+fn jb(b : Bool) -> hostapi::JsonValue { hostapi::JsonValue::JBool(b) }
 
-pub fn poll_next() -> Option[String] {
-  if c_core_poll_has() == 0 {
-    return None
+fn num(n : Int) -> hostapi::JsonValue { hostapi::JsonValue::JNumber(n.to_double()) }
+
+fn obj(p : Array[(String, hostapi::JsonValue)]) -> hostapi::JsonValue { model::jobj_of(p) }
+
+fn arr(a : Array[hostapi::JsonValue]) -> hostapi::JsonValue { hostapi::JsonValue::JArray(a) }
+
+fn strs(a : Array[String]) -> hostapi::JsonValue {
+  let xs : Array[hostapi::JsonValue] = []
+  for x in a {
+    xs.push(js(x))
   }
-  let p = c_core_poll_json()
-  let s = cstr_to_str(p)
+  arr(xs)
+}
+
+fn items(v : hostapi::JsonValue) -> Array[hostapi::JsonValue] {
+  match v {
+    hostapi::JsonValue::JArray(a) => a _ => []
+  }
+}
+
+fn string_of(v : hostapi::JsonValue) -> String {
+  match v {
+    hostapi::JsonValue::JString(a) => a _ => ""
+  }
+}
+
+fn parse(s : String) -> hostapi::JsonValue {
+  match hostapi::json_parse(s) {
+    Some(j) => j None => hostapi::JsonValue::JNull
+  }
+}
+
+fn encode(v : hostapi::JsonValue) -> String { hostapi::json_stringify(v) }
+
+fn put(j : hostapi::JsonValue, k : String, v : hostapi::JsonValue) -> Unit {
+  match j {
+    hostapi::JsonValue::JObject(m) => m.set(k, v) _ => ()
+  }
+}
+
+fn fail(s : String) -> hostapi::JsonValue { obj([("error", js(s))]) }
+
+fn error(j : hostapi::JsonValue) -> String { model::jstr(j, "error") }
+
+fn raw(op : String, a : String, b : String, data : Bytes) -> hostapi::JsonValue {
+  let s = encode(strs([op, a, b]))
+  let p = native_io(str_data_ptr(s), s.length().to_int64(), bytes_data_ptr(data), data.length().to_int64())
+  let v = parse(cstr_to_str(p))
   ptr_free(p)
-  Some(s)
+  v
+}
+
+fn io(op : String, a : String, b : String) -> hostapi::JsonValue {
+  raw(op, a, b, Bytes::new(0))
+}
+
+fn get(op : String, a : String, b : String) -> hostapi::JsonValue {
+  model::jget(io(op, a, b), "data")
+}
+
+fn test_path(op : String, p : String) -> Bool { model::jbool(io(op, p, ""), "data") }
+
+fn file(p : String) -> Bool { test_path("file", p) }
+
+fn dir(p : String) -> Bool { test_path("dir", p) }
+
+fn exists(p : String) -> Bool { test_path("exists", p) }
+
+fn safe(p : String) -> Bool { test_path("safe", p) }
+
+fn leaf(p : String) -> Bool { safe(p) && !model::str_contains(p, "/") }
+
+fn ls(p : String) -> Array[String] { model::jstrings(items(get("list", p, ""))) }
+
+fn tree(p : String) -> Array[String] { model::jstrings(items(get("tree", p, ""))) }
+
+fn parts(s : String, d : String) -> Array[String] { model::jstrings(items(get("split", s, d))) }
+
+fn captures(s : String, pattern : String) -> Array[String] {
+  model::jstrings(items(get("match", s, pattern)))
+}
+
+fn found(s : String, pattern : String) -> Bool { captures(s, pattern).length() > 0 }
+
+fn read(p : String) -> String { string_of(get("read", p, "")) }
+
+fn load(p : String) -> hostapi::JsonValue { parse(read(p)) }
+
+fn save(p : String, j : hostapi::JsonValue) -> String { error(io("write", p, encode(j))) }
+
+fn now() -> hostapi::JsonValue { get("now", "", "") }
+
+fn stamp() -> String { encode(now()) }
+
+fn starts(s : String, t : String) -> Bool {
+  s.length() >= t.length() && s.slice(0, t.length()) == t
+}
+
+fn ends(s : String, t : String) -> Bool {
+  s.length() >= t.length() && s.slice(s.length()-t.length(), s.length()) == t
+}
+
+fn has(xs : Array[String], x : String) -> Bool {
+  for y in xs {
+    if y == x {
+      return true
+    }
+  }
+  false
+}
+
+fn fallback(s : String, t : String) -> String { if s == "" { t } else { s } }
+
+fn ok() -> hostapi::JsonValue { obj([]) }
+
+fn result(e : String, v : hostapi::JsonValue) -> hostapi::JsonValue {
+  if e == "" {
+    v
+  } else {
+    fail(e)
+  }
 }

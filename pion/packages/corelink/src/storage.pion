@@ -1,0 +1,237 @@
+import "hostapi"
+import "model"
+
+fn character(v : hostapi::JsonValue) -> hostapi::JsonValue {
+  let info = model::jget(v, "info")
+  let pmc = model::jget(model::jget(v, "characters"), "pmc")
+  let stats = model::jget(pmc, "Info")
+  let mut money = 0.0
+  for item in model::jarr(model::jget(pmc, "Inventory"), "items") {
+    if model::jstr(item, "_tpl") == "5449016a4bdc2d6f028b456f" {
+      money += match model::jget(model::jget(item, "upd"), "StackObjectsCount") {
+        hostapi::JsonValue::JNumber(n) => n _ => 1.0
+      }
+    } }
+  obj([
+    ("profile_id", model::jget(info, "id")),
+    ("username", model::jget(info, "username")),
+    ("edition", model::jget(info, "edition")),
+    ("nickname", js(model::jstr(stats, "Nickname"))),
+    ("side", js(model::jstr(stats, "Side"))),
+    ("level", num(model::jint(stats, "Level"))),
+    ("started", jb(model::jstr(stats, "Nickname") != "" && model::jget(stats, "Level") is hostapi::JsonValue::JNumber(_))),
+    ("roubles", hostapi::JsonValue::JNumber(money))
+  ])
+}
+
+fn profiles_dir(root : String) -> String { root+"/"+prefix(root)+"user/profiles" }
+
+fn profiles(root : String) -> hostapi::JsonValue {
+  let pd = profiles_dir(root)
+  let a : Array[hostapi::JsonValue] = []
+  for n in ls(pd) {
+    if ends(n, ".json") {
+      let c = character(load(pd+"/"+n))
+      if model::jstr(c, "username") != "" {
+        a.push(c)
+      }
+    }
+  }
+  obj([("characters", arr(a))])
+}
+
+fn snapshot(root : String, note : String, kind : String) -> hostapi::JsonValue {
+  let pd = profiles_dir(root)
+  let base = root+"/.bunker/snapshots/"
+  let mut id = string_of(get("date", "", ""))
+  while exists(base+id) { id = string_of(get("date", "", "")) }
+  let dest = base+id+"/profiles"
+  let e = error(io("mkdir", dest, ""))
+  if e != "" { return fail(e) }
+  let listing = io("list", pd, "")
+  if error(listing) != "" { return fail(error(listing)) }
+  let names : Array[String] = []
+  let chars : Array[String] = []
+  let mut total = 0.0
+  for n in model::jstrings(model::jarr(listing, "data")) {
+    if !ends(n, ".json") { continue }
+    let src = pd+"/"+n
+    let err = error(io("copy", src, dest+"/"+n))
+    if err != "" { return fail(err) }
+    names.push(n)
+    total += model::jnum(io("size", src, ""), "data")
+    let c = character(load(src))
+    if model::jstr(c, "nickname") != "" {
+      chars.push(model::jstr(c, "nickname")+" Lv."+encode(model::jget(c, "level")))
+    }
+  }
+  let meta = obj([
+    ("id", js(id)),
+    ("created_at", now()),
+    ("note", js(note)),
+    ("kind", js(kind)),
+    ("files", strs(names)),
+    ("bytes", hostapi::JsonValue::JNumber(total)),
+    ("characters", strs(chars))
+  ])
+  result(save(base+id+"/meta.json", meta), meta)
+}
+
+fn snapshots(root : String, q : hostapi::JsonValue) -> hostapi::JsonValue {
+  let op = model::jstr(q, "op")
+  let base = root+"/.bunker/snapshots/"
+  if op == "snapshots.create" { return snapshot(root, model::jstr(q, "note"), "manual") }
+  if op == "snapshots.list" {
+    let xs = ls(base)
+    let out : Array[hostapi::JsonValue] = []
+    for i in 0..<xs.length() {
+      let id = xs[xs.length()-1-i]
+      let meta = load(base+id+"/meta.json")
+      if model::jstr(meta, "id") == id {
+        out.push(meta)
+      }
+    }
+    return arr(out)
+  }
+  let id = model::jstr(q, "id")
+  if !leaf(id) { return fail("快照编号无效") }
+  let d = base+id
+  let meta = load(d+"/meta.json")
+  if model::jstr(meta, "id") != id || !(model::jget(meta, "files") is hostapi::JsonValue::JArray(_)) {
+    return fail("快照清单无效")
+  }
+  if op == "snapshots.delete" { return result(error(io("remove", d, "")), ok()) }
+  if op != "snapshots.restore" { return fail("未知操作") }
+  let pd = profiles_dir(root)
+  let stage = d+"/restore-"+stamp()
+  let old = stage+"-previous"
+  let mk = error(io("mkdir", stage, ""))
+  if mk != "" { return fail(mk) }
+  for entry in model::jarr(meta, "files") {
+    let n = string_of(entry)
+    if !leaf(n) || !ends(n, ".json") { return fail("快照文件名无效") }
+    let e = error(io("copy", d+"/profiles/"+n, stage+"/"+n))
+    if e != "" { return fail(e) }
+  }
+  let before = snapshot(root, "回滚到 "+id+" 之前", "before_restore")
+  if error(before) != "" { return before }
+  // Exchange only profile JSON files. Preserve unrelated files and directories.
+  let moves : Array[(String, String)] = []
+  for name in model::jstrings(model::jarr(before, "files")) {
+    moves.push((pd+"/"+name, old+"/"+name))
+  }
+  for name in model::jstrings(model::jarr(meta, "files")) {
+    moves.push((stage+"/"+name, pd+"/"+name))
+  }
+  let err = move_group(moves)
+  if err != "" { return fail(err) }
+  let _ = io("remove", old, "")
+  let _ = io("remove", stage, "")
+  meta
+}
+
+fn move_group(moves : Array[(String, String)]) -> String {
+  for i in 0..<moves.length() {
+    let m = moves[i]
+    let e = error(io("move", m.0, m.1))
+    if e != "" {
+      let mut msg = e
+      for k in 0..<i {
+        let prev = moves[i-1-k]
+        let undo = error(io("move", prev.1, prev.0))
+        if undo != "" {
+          msg += "；恢复失败："+undo
+        }
+      }
+      return msg
+    }
+  }
+  ""
+}
+
+fn check_text(path : String, text : String) -> String {
+  if ends(model::str_lower(path), ".cfg") {
+    let mut section = false
+    let mut i = 0
+    for line in parts(text, "\n") {
+      i += 1
+      let s = model::str_trim(line)
+      if s == "" || starts(s, ";") || starts(s, "#") { continue }
+      if starts(s, "[") {
+        if !ends(s, "]") || s.length() < 3 { return "第 \{i} 行：节名应为 [名称]" }
+        section = true
+      } else {
+        if !section { return "第 \{i} 行：先添加 [节名]" }
+        if !found(s, "^[^=]+=") { return "第 \{i} 行：应为「键 = 值」" }
+      }
+    }
+    return ""
+  }
+  let r = io("validate", if ends(model::str_lower(path), ".jsonc") { jsonc_text(text) } else { text }, "json")
+  fallback(error(r), model::jstr(r, "data"))
+}
+
+fn config(root : String, q : hostapi::JsonValue) -> hostapi::JsonValue {
+  let op = model::jstr(q, "op")
+  let path = model::jstr(q, "path")
+  let text = model::jstr(q, "text")
+  if op == "config.check" {
+    let e = check_text(path, text)
+    return obj([("ok", jb(e == "")), ("error", js(e))])
+  }
+  let base = prefix(root)+"user/mods/"
+  let cfg = "BepInEx/config/"
+  let out : Array[hostapi::JsonValue] = []
+  for folder in [base, cfg] {
+    if op != "config.list" && !starts(path, folder) { continue }
+    let files = if op == "config.list" {
+      tree(root+"/"+folder)
+    } else {
+      [path.slice(folder.length(), path.length())]
+    }
+    for rel in files {
+      let l = model::str_lower(rel)
+      if !safe(rel) { continue }
+      let kind = if folder == cfg {
+        if !ends(l, ".cfg") { continue }
+        "cfg"
+      } else {
+        if !model::str_contains(l, "/") || !found(l, "(/(configs?|settings)/|/(config|settings)[.])") || ends(l, "/package.json") { continue }
+        if ends(l, ".jsonc") {
+          "jsonc"
+        } else {
+          if !ends(l, ".json") {
+            continue
+          }
+          "json"
+        }
+      }
+      let p = root+"/"+folder+rel
+      if !file(p) { continue }
+      let bytes = model::jint(io("size", p, ""), "data")
+      if bytes > 1048576 { continue }
+      if op == "config.list" {
+        out.push(obj([
+          ("path", js(folder+rel)),
+          ("kind", js(kind)),
+          ("bytes", num(bytes)),
+          ("owner", js(if folder == cfg {
+            "BepInEx"
+          } else {
+            parts(rel, "/")[0]
+          }))
+        ]))
+        continue
+      }
+      let r = io("read", p, "")
+      if error(r) != "" { return fail(error(r)) }
+      if op == "config.read" { return obj([("text", model::jget(r, "data"))]) }
+      if op != "config.save" { return fail("未知操作") }
+      let e = check_text(path, text)
+      if e != "" { return fail(e) }
+      let backup = error(io("backup", p, p+".bak"))
+      if backup != "" { return fail(backup) }
+      return result(error(io("write", p, text)), obj([("backup", js(path+".bak"))]))
+    } }
+  if op == "config.list" { arr(out) } else { fail("配置路径无效、不可读取或文件过大") }
+}
