@@ -25,7 +25,7 @@ Windows 下点 × 收到系统托盘，右键托盘图标可打开或退出 Bunk
 ```
 bunker/
 ├── pion/
-│   ├── cmd/app           入口：窗口（Windows 系统标题栏、首帧画好才显示）、core 消息在每帧前取走
+│   ├── cmd/app           入口：窗口（窗口按钮内嵌于导航行、首帧画好才显示）、core 消息在每帧前取走
 │   ├── cmd/shots         离屏出图：invar 的 Metal 渲染器按 3x 画出各页面和弹层
 │   ├── packages/corelink Pion 后端和 Windows 接口
 │   ├── packages/model    状态（signals）和对 core 的请求

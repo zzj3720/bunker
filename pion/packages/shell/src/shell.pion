@@ -25,7 +25,7 @@ pub fn bunker_app(root:view::View,s:model::Store,quit~:()->Unit=fn(){()})->Unit{
       }
     })
     let chosen=signals::signal("")
-    <ui::Row in={p} rigid pad={12.0} gap={12.0} align={.Middle}>
+    <ui::Row in={p} moves_window rigid pad={12.0} gap={8.0} align={.Middle}>
       <BunkerMark />
       <desktop_ui::Label text=>{"Bunker"} weight={desktop_tokens::w_semibold} style={.Headline} />
       <ui::Spacer />
@@ -39,6 +39,7 @@ pub fn bunker_app(root:view::View,s:model::Store,quit~:()->Unit=fn(){()})->Unit{
         } value=>{if s.current.get()=="" {None}else{Some(s.current.get())}} on_change={fn(path){if path!=s.current.untracked(){protect(fn(){s.select_instance(path)})}}} />
       </ui::Col>
       <desktop_ui::Button label=>{"导入实例"} kind={.Ghost} on_press=>{s.inst_open.set(true);s.open_import()} />
+      <WindowActions />
     </ui::Row>
     desktop_ui::Separator(p)
     p.switch_by(fn(){s.current.get()},fn(body,path){
@@ -69,4 +70,23 @@ pub fn bunker_app(root:view::View,s:model::Store,quit~:()->Unit=fn(){()})->Unit{
     desktop_ui::Sonner(p,host=toast)
     p.reacts(fn(){s.toast.get()},fn(msg){match msg{Some(t)=>{toast.show(t.text,kind=if t.bad {.Danger}else{.Info});s.dismiss_toast()} None=>()}})
   })
+}
+
+// The host handles native Snap over the same target as keyboard activation.
+fn window_controls(parent : view::View, act : (Int) -> Unit, close_label : String) -> Unit {
+  let row = ui::Row(parent, rigid=true, gap=4.0)
+  let _ = desktop_ui::IconButton(row, icon="minus", label=fn(){"最小化"}, on_press=fn(){act(1)})
+  row.pick(ui::window_zoomed, at_once=true, fn(slot, zoomed) {
+    let button = desktop_ui::IconButton(slot, icon=if zoomed {"copy"} else {"square"},
+      label=fn(){if zoomed {"还原"} else {"最大化"}}, on_press=fn(){act(2)})
+    let _ = button.on_layout(ui::window_snap)
+  })
+  let _ = desktop_ui::IconButton(row, icon="close", label=fn(){close_label}, on_press=fn(){act(3)})
+}
+
+#render_thread
+fn WindowActions(parent : view::View) -> view::View {
+  let row=ui::Row(parent,rigid=true)
+  window_controls(row,ui::window_act,"关闭到托盘")
+  row
 }
