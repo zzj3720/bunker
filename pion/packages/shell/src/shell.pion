@@ -25,7 +25,7 @@ pub fn bunker_app(root:view::View,s:model::Store,quit~:()->Unit=fn(){()})->Unit{
       }
     })
     let chosen=signals::signal("")
-    <ui::Row in={p} moves_window rigid pad={12.0} gap={12.0} align={.Middle}>
+    <ui::Row in={p} rigid pad={12.0} gap={12.0} align={.Middle}>
       <BunkerMark />
       <desktop_ui::Label text=>{"Bunker"} weight={desktop_tokens::w_semibold} style={.Headline} />
       <ui::Spacer />
@@ -39,8 +39,6 @@ pub fn bunker_app(root:view::View,s:model::Store,quit~:()->Unit=fn(){()})->Unit{
         } value=>{if s.current.get()=="" {None}else{Some(s.current.get())}} on_change={fn(path){if path!=s.current.untracked(){protect(fn(){s.select_instance(path)})}}} />
       </ui::Col>
       <desktop_ui::Button label=>{"导入实例"} kind={.Ghost} on_press=>{s.inst_open.set(true);s.open_import()} />
-      <desktop_ui::Button label=>{"—"} said_by=>{"最小化"} kind={.Ghost} on_press=>{hostapi::window_act(1)} />
-      <desktop_ui::Button label=>{"×"} said_by=>{"关闭到托盘"} kind={.Ghost} on_press=>{hostapi::window_act(3)} />
     </ui::Row>
     desktop_ui::Separator(p)
     p.switch_by(fn(){s.current.get()},fn(body,path){
