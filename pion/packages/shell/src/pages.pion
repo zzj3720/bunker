@@ -123,7 +123,7 @@ fn config_page(p:view::View,s:model::Store,dirty:signals::Signal[Bool],protect:(
     line(c,fn(r){
       muted(r,"保存前校验，原文件备份为 .bak")
       gap(r)
-      action(r,"撤销修改",fn(){editor.set(s.config_text.untracked());dirty.set(false);s.config_check.set("")},kind=.Ghost,off=fn(){!dirty.get()})
+      action(r,"撤销修改",fn(){editor.set(s.config_text.untracked());dirty.set(false);s.discard_config_check()},kind=.Ghost,off=fn(){!dirty.get()})
       action(r,"校验并保存",fn(){s.save_config(editor.text())},kind=.Ink,off=fn(){!s.config_ready.get() || !dirty.get()})
     })
   })

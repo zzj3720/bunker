@@ -777,6 +777,11 @@ pub fn Store::open_config(self : Store, path : String) -> Unit {
   })
 }
 
+pub fn Store::discard_config_check(self : Store) -> Unit {
+  self.edit_seq += 1
+  self.config_check.set("")
+}
+
 pub fn Store::check_config(self : Store, text : String) -> Unit {
   self.edit_seq += 1
   let seq = self.edit_seq
