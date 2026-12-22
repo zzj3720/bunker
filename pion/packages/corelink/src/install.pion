@@ -1,0 +1,173 @@
+import "hostapi"
+import "model"
+
+fn staging(root:String,id:String)->String {root+"/.bunker/staging/"+id}
+fn side(p:String)->String {
+  if file(p+"/package.json"){return "server"}
+  let files=if file(p){[""]}else{tree(p)}
+  let mut result=""
+  for f in files{
+    let path=if f==""{p}else{p+"/"+f}
+    if !ends(model::str_lower(path),".dll"){continue}
+    let refs=model::jarr(get("metadata",path,""),"refs")
+    result="client"
+    for ref in refs{if starts(model::jstr(ref,"name"),"SPTarkov."){return "server"}}
+  }
+  result
+}
+fn mapping(maps:Array[hostapi::JsonValue],base:String,src:String,dst:String,kind:String)->Unit {
+  let p=base+"/"+src
+  let count=if file(p){1}else{tree(p).length()}
+  if count>0{maps.push(obj([("from",js(src)),("to",js(dst)),("side",js(kind)),("files",num(count))]))}
+}
+fn analyze(root:String,id:String,source:hostapi::JsonValue,hint:String,ver:String)->hostapi::JsonValue {
+  let x=staging(root,id)+"/files"
+  let archive=model::jstr(source,"file")
+  let stem=captures(archive,"^(.+)[.](zip|7z)$")
+  let label=if stem.length()>1{stem[1]}else{archive}
+  let match_ver=captures(label,"^(.*?)[-_. v]*([0-9]+[.][0-9]+([.][0-9]+)*)")
+  let name=fallback(hint,if match_ver.length()>2{fallback(match_ver[1],label)}else{label})
+  let version=fallback(ver,if match_ver.length()>2{match_ver[2]}else{""})
+  let slug=fallback(key(name),"mod")
+  let mods=prefix(root)+"user/mods/"
+  let maps:Array[hostapi::JsonValue]=[]
+  let skipped:Array[String]=[]
+  let conflicts:Array[hostapi::JsonValue]=[]
+  let mut adapted=false
+  let roots=["bepinex","spt","spt_runtime","user","plugins","patchers","config"]
+  let mut wrapper=""
+  let dirs:Array[String]=[]
+  for n in ls(x){if dir(x+"/"+n) && n!="__MACOSX"{dirs.push(n)}}
+  if dirs.length()==1 && !has(roots,model::str_lower(dirs[0])){
+    for sub in ls(x+"/"+dirs[0]){if has(roots,model::str_lower(sub)){wrapper=dirs[0]+"/";break}}
+  }
+  if file(x+"/package.json"){
+    mapping(maps,x,"",mods+slug,"server")
+  }else{
+    for n in ls(x+"/"+wrapper){
+      let l=model::str_lower(n)
+      let src=wrapper+n
+      let path=x+"/"+src
+      if l=="bepinex" || has(["plugins","patchers","config"],l){
+        let subs=if l=="bepinex"{ls(path)}else{[n]}
+        for sub in subs{
+          let folder=model::str_lower(sub)
+          if !has(["plugins","patchers","config"],folder){skipped.push(sub);continue}
+          let d=if l=="bepinex"{src+"/"+sub}else{src}
+          for f in ls(x+"/"+d){mapping(maps,x,d+"/"+f,"BepInEx/"+folder+"/"+f,"client")}
+        }
+      }else{if has(["user","spt","spt_runtime"],l){
+        let d=if dir(path+"/user/mods"){src+"/user/mods"}else{src+"/mods"}
+        if model::str_lower(d+"/")!=model::str_lower(mods) && l!="user"{adapted=true}
+        for f in ls(x+"/"+d){mapping(maps,x,d+"/"+f,mods+f,"server")}
+      }else{
+        let kind=side(path)
+        if kind==""{skipped.push(n);continue}
+        let target=if kind=="server"{mods+if file(path){slug+"/"+n}else{n}}else{"BepInEx/plugins/"+n}
+        mapping(maps,x,src,target,kind)
+      }}
+  }}
+  if maps.length()==0{return fail("没有识别到可安装的 Mod")}
+  let installed=discover(root)
+  let mut replaces=""
+  let mut count=0
+  for m in installed{if model::jbool(m,"managed") && model::str_lower(model::jstr(m,"name"))==model::str_lower(name){replaces=model::jstr(m,"id");break}}
+  for m in maps{
+    let dst=model::jstr(m,"to")
+    count+=model::jint(m,"files")
+    let mut owner=""
+    for old in installed{if has(model::jstrings(model::jarr(old,"roots")),dst){owner=model::jstr(old,"id")}}
+    if exists(root+"/"+dst) && (owner=="" || owner!=replaces){conflicts.push(obj([("path",js(dst)),("owner",js(owner))]))}
+  }
+  let plan=obj([("id",js(id)),("source",source),("name",js(name)),("version",js(version)),("archive",js(archive)),("target",js(fallback(prefix(root),"根目录"))),("mappings",arr(maps)),("skipped",strs(skipped)),("warnings",arr([])),("conflicts",arr(conflicts)),("replaces",js(replaces)),("adapted",jb(adapted)),("files",num(count))])
+  result(save(staging(root,id)+"/plan.json",plan),plan)
+}
+fn plan_mod(root:String,q:hostapi::JsonValue,data:Bytes)->hostapi::JsonValue {
+  let id=string_of(get("date","",""))
+  let d=staging(root,id)
+  if exists(d){return fail("暂存目录已存在，请重试")}
+  let op=model::jstr(q,"op")
+  let mut input=model::jstr(q,"path")
+  let mut name=model::str_basename(input)
+  let mut hint=""
+  let mut ver=""
+  let mut url=""
+  if op=="mods.plan_bytes"{
+    name=model::jstr(q,"name")
+    if !leaf(name){return fail("压缩包名称无效")}
+    input=d+"/"+name
+    let w=if data.length()>0{raw("bytes",input,"",data)}else{io("base64",input,model::jstr(q,"data"))}
+    if error(w)!=""{return fail(error(w))}
+  }
+  if op=="mods.plan_url"{
+    let rel=release(model::jstr(q,"url"),model::jstr(q,"spt"))
+    if error(rel)!=""{return rel}
+    name=model::jstr(rel,"asset")
+    if !leaf(name){return fail("下载名称无效")}
+    input=d+"/"+name
+    hint=model::jstr(rel,"name");ver=model::jstr(rel,"version");url=model::jstr(rel,"url")
+    let w=io("download",model::jstr(rel,"download"),input)
+    if error(w)!=""{return fail(error(w))}
+  }
+  let source=obj([("file",js(name)),("url",js(url)),("kind",js(if url==""{"archive"}else{"github"}))])
+  let r=io("extract",input,d+"/files")
+  let plan=if error(r)==""{analyze(root,id,source,hint,ver)}else{fail(error(r))}
+  if error(plan)!=""{let _=io("remove",d,"")}
+  plan
+}
+fn install(root:String,q:hostapi::JsonValue)->hostapi::JsonValue {
+  let id=model::jstr(q,"plan")
+  if !leaf(id){return fail("安装计划编号无效")}
+  let stage=staging(root,id)
+  let plan=load(stage+"/plan.json")
+  if model::jstr(plan,"id")!=id{return fail("找不到安装计划")}
+  if model::jstr(q,"op")=="mods.cancel_plan"{return result(error(io("remove",stage,"")),ok())}
+  let replace=fallback(model::jstr(q,"replace"),model::jstr(plan,"replaces"))
+  let mut mid=if replace!=""{replace}else{fallback(key(model::jstr(plan,"name")),"mod")}
+  if !leaf(mid){return fail("无效 Mod 编号")}
+  if replace=="" && file(manifest(root,mid)){mid+="-"+id}
+  let old=find_mod(discover(root),replace)
+  let previous=model::jstrings(model::jarr(old,"roots"))
+  let base=prefix(root)+"user/mods/"
+  let backup=root+"/.bunker/backups/"+id+"/"
+  let moves:Array[(String,String)]=[]
+  let roots:Array[String]=[]
+  let files:Array[String]=[]
+  for rel in previous{
+    if !valid_root(rel,base){return fail("已安装的 Mod 路径异常")}
+    let path=location(root,old)+rel
+    if exists(path){moves.push((path,backup+rel))}
+  }
+  for m in model::jarr(plan,"mappings"){
+    let from=model::jstr(m,"from")
+    let dst=model::jstr(m,"to")
+    let src=stage+"/files"+if from==""{""}else{"/"+from}
+    if (from!="" && !safe(from)) || !safe(dst) || !exists(src){return fail("暂存文件无效")}
+    let rel=if starts(dst,base){base+parts(dst.slice(base.length(),dst.length()),"/")[0]}else{dst}
+    if !valid_root(rel,base){return fail("不能覆盖系统组件或其他目录："+rel)}
+    if !has(roots,rel){
+      roots.push(rel)
+      if exists(root+"/"+rel) && (!has(previous,rel) || !model::jbool(old,"enabled")){
+        if !model::jbool(q,"overwrite"){return fail("目标已存在："+rel)}
+        moves.push((root+"/"+rel,backup+"conflicts/"+rel))
+    }}
+    if dir(src){for f in tree(src){files.push(dst+"/"+f)}}else{files.push(dst)}
+    moves.push((src,root+"/"+dst))
+  }
+  if files.length()==0{return fail("安装计划为空")}
+  let snap=snapshot(root,"安装 "+model::jstr(plan,"name")+" 前","before_install")
+  if error(snap)!=""{return snap}
+  if file(manifest(root,mid)){moves.push((manifest(root,mid),backup+"manifest.json"))}
+  let e=move_group(moves)
+  if e!=""{return fail(e)}
+  let m=record(plan,true)
+  put(m,"id",js(mid));put(m,"roots",strs(roots));put(m,"files",strs(files))
+  if replace!="" && model::jstr(q,"replace")!=""{
+    inspect_mod(root,m,spt_version(root))
+    if model::jstr(m,"dll_status")!="compatible"{return fail("更新未通过兼容检查，已尝试恢复原文件"+invert(moves))}
+  }
+  let err=save(manifest(root,mid),record(m,true))
+  if err!=""{return fail(err+invert(moves))}
+  let _=io("remove",stage,"")
+  obj([("manifest",m),("snapshot",snap),("name",model::jget(m,"name")),("from_version",model::jget(old,"version")),("version",model::jget(m,"version")),("built_for",model::jget(m,"built_for")),("status",model::jget(m,"dll_status"))])
+}

@@ -1,0 +1,174 @@
+import "hostapi"
+import "model"
+
+pub struct Engine {
+  data : String
+  servers : hostapi::JsonValue
+  games : hostapi::JsonValue
+  pending : hostapi::JsonValue
+  logs : hostapi::JsonValue
+}
+pub fn engine(dir:String)->Engine {Engine::{data:dir,servers:ok(),games:ok(),pending:ok(),logs:ok()}}
+fn endpoint(root:String)->String {"https://127.0.0.1:"+port(root).to_string()}
+fn listening(root:String)->Bool {test_path("port",port(root).to_string())}
+fn owned(st:hostapi::JsonValue)->Bool {has(["running","starting","stopping"],model::jstr(st,"state"))}
+fn status(e:Engine,root:String)->hostapi::JsonValue {
+  let st=model::jget(e.servers,root)
+  if owned(st){return st}
+  let up=listening(root)
+  if !up && model::jstr(st,"state")=="failed"{return st}
+  obj([("state",js(if up{"external"}else{"stopped"})),("instance",js(root)),("port",num(port(root)))])
+}
+fn publish(st:hostapi::JsonValue,emit:(String)->Unit)->Unit {emit(encode(obj([("ev",js("server")),("status",st)])))}
+fn server(e:Engine,root:String,q:hostapi::JsonValue,emit:(String)->Unit)->hostapi::JsonValue {
+  let op=model::jstr(q,"op")
+  let st=status(e,root)
+  if op=="server.status"{return st}
+  if op=="server.log"{let lines:Array[hostapi::JsonValue]=[];for l in model::jarr(e.logs,root){if model::jint(l,"n")>model::jint(q,"after"){lines.push(l)}};return arr(lines)}
+  if model::jstr(st,"state")=="external"{return fail("服务端由外部程序启动，请在原窗口停止")}
+  if op=="server.stop" || op=="server.restart" {
+    if owned(st){
+      let prev=model::jstr(st,"state")
+      put(st,"state",js("stopping"));publish(st,emit)
+      let r=io("stop",encode(model::jget(st,"pid")),"")
+      if !model::jbool(r,"data"){put(st,"state",js(prev));publish(st,emit);return fail(fallback(error(r),"无法停止服务端"))}
+      put(st,"state",js("stopped"));publish(st,emit)
+    }
+    if op=="server.stop"{return st}
+  }else{if op!="server.start" || owned(st){return fail("服务端已启动或操作无效")}}
+  let p=port(root)
+  let cmd=obj([("capture",jb(true)),("port",num(p))])
+  let r=io("spawn",root+"/"+prefix(root)+"SPT.Server.exe",encode(cmd))
+  if error(r)!=""{return fail(error(r))}
+  let next=obj([("state",js("starting")),("pid",model::jget(r,"data")),("instance",js(root)),("port",num(p)),("started_at",now()),("errors",num(0)),("warns",num(0))])
+  put(e.servers,root,next);put(e.logs,root,arr([]));publish(next,emit)
+  next
+}
+fn request(root:String,route:String,body:String,alt:String,other:String)->hostapi::JsonValue {
+  let url=endpoint(root)+"/launcher/"
+  let r=io("http",url+route,body)
+  if error(r)!=""{return fail(error(r))}
+  if !(model::jget(r,"data") is hostapi::JsonValue::JNull){return obj([("value",model::jget(r,"data"))])}
+  let v=io("http",url+"v2/"+alt,other)
+  if error(v)!=""{return fail(error(v))}
+  if model::jget(v,"data") is hostapi::JsonValue::JNull{return fail("服务端不支持该接口")}
+  obj([("value",model::jget(model::jget(v,"data"),"Response")),("v2",jb(true))])
+}
+fn remote(root:String,q:hostapi::JsonValue)->hostapi::JsonValue {
+  let op=model::jstr(q,"op")
+  if op=="profiles.editions"{
+    let r=request(root,"server/connect","","types","{}")
+    if error(r)!=""{return r}
+    let v=model::jget(r,"value")
+    if model::jbool(r,"v2"){
+      let keys:Array[String]=[]
+      match v {hostapi::JsonValue::JObject(m)=>{for k in m.keys(){keys.push(k)}} _=>()}
+      return obj([("editions",strs(keys))])
+    }
+    return obj([("editions",model::jget(v,"editions"))])
+  }
+  if op=="profiles.remote"{
+    let r=request(root,"profiles","","profiles","{}")
+    if error(r)!=""{return r}
+    let xs=model::jarr(r,"value")
+    for x in xs{put(x,"level",model::jget(x,"currlvl"));put(x,"profile_id",model::jget(x,"profileId"))}
+    return arr(xs)
+  }
+  let user=model::jstr(q,"username")
+  let body=obj([("username",js(user))])
+  let create=op=="profiles.create"
+  if create{put(body,"edition",model::jget(q,"edition"))}
+  let alt=encode(body)
+  put(body,"password",js(model::jstr(q,"password")))
+  let route=if create{"register"}else{"login"}
+  let r=request(root,"profile/"+route,encode(body),route,alt)
+  if error(r)!=""{return r}
+  let token=model::jstr(r,"value")
+  if token=="FAILED" || (model::jbool(r,"v2") && !model::jbool(r,"value")){return fail(if create{"创建失败，用户名可能已被占用"}else{"登录失败，请检查角色或密码"})}
+  if create{return ok()}
+  if token.length()>=8{return js(token)}
+  if !model::jbool(r,"v2") && token==""{return fail("登录失败")}
+  for x in items(remote(root,obj([("op",js("profiles.remote"))]))){if model::jstr(x,"username")==user{return model::jget(x,"profile_id")}}
+  fail("未找到角色")
+}
+fn clean_cache(root:String)->hostapi::JsonValue {
+  let mut files=0
+  let mut bytes=0.0
+  let dirs:Array[String]=[]
+  for d in [root+"/BepInEx/cache",string_of(get("temp","",""))+"/Battlestate Games/EscapeFromTarkov"]{
+    if !dir(d){continue}
+    for f in tree(d){files+=1;bytes+=model::jnum(io("size",d+"/"+f,""),"data")}
+    for f in ls(d){let e=error(io("remove",d+"/"+f,""));if e!=""{return fail(e)}}
+    dirs.push(d)
+  }
+  obj([("files",num(files)),("bytes",hostapi::JsonValue::JNumber(bytes)),("dirs",strs(dirs))])
+}
+fn launch(e:Engine,root:String,q:hostapi::JsonValue,started:Bool,emit:(String)->Unit)->hostapi::JsonValue {
+  let login=remote(root,q)
+  if error(login)!=""{return login}
+  let token=string_of(login)
+  if !found(token,"^[A-Za-z0-9_-]+$"){return fail("角色标识无效")}
+  let cleaned=if model::jbool(q,"clean_cache"){clean_cache(root)}else{hostapi::JsonValue::JNull}
+  if error(cleaned)!=""{return cleaned}
+  let args="-force-gfx-jobs native -token="+token+" -config={'BackendUrl':'"+endpoint(root)+"','Version':'live','MatchingVersion':'live'}"
+  let r=io("spawn",root+"/EscapeFromTarkov.exe",encode(obj([("args",js(args))])))
+  if error(r)!=""{return fail(error(r))}
+  let pid=model::jget(r,"data")
+  put(e.games,encode(pid),js(root))
+  emit(encode(obj([("ev",js("game")),("instance",js(root)),("state",js("running")),("pid",pid)])))
+  obj([("pid",pid),("token",login),("args",js(args)),("cleaned",cleaned),("started_server",jb(started))])
+}
+fn reply(id:hostapi::JsonValue,r:hostapi::JsonValue,emit:(String)->Unit)->Unit {
+  let err=error(r)
+  let success=err=="" || model::jget(r,"ok") is hostapi::JsonValue::JBool(_)
+  emit(encode(obj([("id",id),("ok",jb(success)),("data",r),("error",js(err))])))
+}
+fn level(s:String)->String {
+  let l=model::str_lower(s)
+  if model::str_contains(l,"[error")||model::str_contains(l,"[31m")||model::str_contains(l,"[91m")||model::str_contains(l,"[fatal"){return "error"}
+  if model::str_contains(l,"[warn")||model::str_contains(l,"[33m")||model::str_contains(l,"[93m"){return "warn"}
+  if model::str_contains(l,"[32m")||model::str_contains(l,"[92m")||model::str_contains(l,"happy playing"){return "ok"}
+  "info"
+}
+fn event(e:Engine,msg:hostapi::JsonValue,emit:(String)->Unit)->Unit {
+  let pid=encode(model::jget(msg,"pid"))
+  let game=model::jstr(e.games,pid)
+  if game!="" && model::jbool(msg,"exited"){
+    put(e.games,pid,js(""))
+    emit(encode(obj([("ev",js("game")),("instance",js(game)),("state",js("exited"))])))
+    return
+  }
+  guard e.servers is hostapi::JsonValue::JObject(m) else {return}
+  for root in m.keys(){
+    let st=model::jget(e.servers,root)
+    if encode(model::jget(st,"pid"))!=pid || !owned(st){continue}
+    if model::jget(msg,"line") is hostapi::JsonValue::JString(_){
+      let s=model::jstr(msg,"line")
+      let kind=level(s)
+      if kind=="warn" || kind=="error"{let k=kind+"s";put(st,k,num(model::jint(st,k)+1))}
+      let lines=model::jarr(e.logs,root)
+      let n=model::jint(st,"seq")+1
+      put(st,"seq",num(n))
+      let line=obj([("n",num(n)),("text",js(string_of(get("plain",s,"")))),("level",js(kind)),("t",get("clock","",""))])
+      lines.push(line)
+      if lines.length()>1000{let keep:Array[hostapi::JsonValue]=[];for i in 1..<lines.length(){keep.push(lines[i])};put(e.logs,root,arr(keep))}else{put(e.logs,root,arr(lines))}
+      emit(encode(obj([("ev",js("log")),("instance",js(root)),("line",line),("warns",model::jget(st,"warns")),("errors",model::jget(st,"errors"))])))
+      return
+    }
+    if model::jbool(msg,"ready"){put(st,"state",js("running"));put(st,"ready_at",now())}else{
+      if model::jbool(msg,"exited"){let _=io("release",pid,"");put(st,"state",js("failed"));put(st,"message",js("服务端意外退出，请查看日志"))}
+    }
+    publish(st,emit)
+    finish_pending(e,root,model::jbool(msg,"ready"),emit)
+    return
+  }
+}
+fn finish_pending(e:Engine,root:String,ready:Bool,emit:(String)->Unit)->Unit {
+  let task=model::jget(e.pending,root)
+  if model::jint(task,"id")==0{return}
+  put(e.pending,root,hostapi::JsonValue::JNull)
+  let r=if ready{launch(e,root,model::jget(task,"request"),model::jbool(task,"started"),emit)}else{fail("服务端未能启动")}
+  reply(model::jget(task,"id"),r,emit)
+}
+pub fn wait_event()->String {let msg=get("wait","","");if msg is hostapi::JsonValue::JNull{""}else{encode(msg)}}
+pub fn shutdown()->Unit {let _=io("shutdown","","")}

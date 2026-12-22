@@ -1,0 +1,68 @@
+import "hostapi"
+import "model"
+
+fn collect_ids(xs:Array[hostapi::JsonValue],id:String,cascade:Bool,ids:Array[String])->Unit {
+  if has(ids,id){return}
+  ids.push(id)
+  if cascade{for r in model::jarr(find_mod(xs,id),"required_by"){collect_ids(xs,model::jstr(r,"id"),true,ids)}}
+}
+fn invert(moves:Array[(String,String)])->String {
+  let rev:Array[(String,String)]=[]
+  for i in 0..<moves.length(){let m=moves[moves.length()-1-i];rev.push((m.1,m.0))}
+  move_group(rev)
+}
+fn record(m:hostapi::JsonValue,enabled:Bool)->hostapi::JsonValue {
+  obj([("id",model::jget(m,"id")),("name",model::jget(m,"name")),("source",model::jget(m,"source")),("installed_at",if model::jnum(m,"installed_at")>0.0{model::jget(m,"installed_at")}else{now()}),("version",js(model::jstr(m,"version"))),("enabled",jb(enabled)),("roots",model::jget(m,"roots")),("files",arr(model::jarr(m,"files")))])
+}
+fn manage(root:String,q:hostapi::JsonValue)->hostapi::JsonValue {
+  let op=model::jstr(q,"op")
+  let remove=op=="mods.uninstall"
+  let on=op=="mods.set_enabled" && model::jbool(q,"enabled")
+  let cascade= !on && !remove && model::jbool(q,"with_dependents")
+  let xs=model::jarr(mod_list(root),"mods")
+  let ids:Array[String]=[]
+  let requested=if op=="mods.disable"{model::jstrings(model::jarr(q,"ids"))}else{[model::jstr(q,"id")]}
+  for id in requested{collect_ids(xs,id,cascade,ids)}
+  if ids.length()==0{return fail("没有选择 Mod")}
+  let moves:Array[(String,String)]=[]
+  let base=prefix(root)+"user/mods/"
+  let trash=root+"/.bunker/removed/"+stamp()+"/"
+  let pending:Array[hostapi::JsonValue]=[]
+  for id in ids{
+    let m=find_mod(xs,id)
+    if !leaf(id) || model::jstr(m,"id")==""{return fail("找不到 Mod："+id)}
+    if !remove && on==model::jbool(m,"enabled"){continue}
+    let next=record(m,on)
+    let dest=if remove{trash}else{location(root,next)}
+    let src=location(root,m)
+    let files:Array[String]=[]
+    for rel in model::jstrings(model::jarr(m,"roots")){
+      if !valid_root(rel,base){return fail("Mod 路径无效："+rel)}
+      if exists(src+rel){
+        if dir(src+rel){for f in tree(src+rel){files.push(rel+"/"+f)}}else{files.push(rel)}
+        moves.push((src+rel,dest+rel))
+      }else{if !remove{return fail("找不到文件："+rel)}}
+    }
+    if !remove{
+      if model::jarr(next,"files").length()==0{put(next,"files",strs(files))}
+      pending.push(next)
+    }else{if file(manifest(root,id)){moves.push((manifest(root,id),trash+"manifest.json"))}}
+  }
+  let err=move_group(moves)
+  if err!=""{return fail(err)}
+  let saved:Array[String]=[]
+  for m in pending{
+    let id=model::jstr(m,"id")
+    let e=save(manifest(root,id),m)
+    if e!=""{
+      for prev in saved{
+        let old=find_mod(xs,prev)
+        if model::jbool(old,"managed"){let _=save(manifest(root,prev),record(old,model::jbool(old,"enabled")))}else{let _=io("remove",manifest(root,prev),"")}
+      }
+      return fail(e+invert(moves))
+    }
+    saved.push(id)
+  }
+  if remove{let e=error(io("remove",trash.slice(0,trash.length()-1),""));if e!=""{return fail(e)}}
+  obj([("id",js(ids[0])),("ids",strs(ids)),("removed",num(moves.length()))])
+}

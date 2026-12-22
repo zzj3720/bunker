@@ -1,14 +1,18 @@
 [package]
 name = "corelink"
-version = "0.1.0"
+version = "0.4.0"
+
+[dependencies]
+hostapi = { path = "../../deps/invar/packages/hostapi" }
+model = { path = "../model" }
 
 [link.macos]
-c_sources = ["native/core_link.c"]
-cc_flags = ["-O2"]
-libs = ["bunker_core"]
+c_sources = ["native/platform.cpp"]
+cc_flags = ["-std=c++17", "-O2"]
+libs = ["c++", "z"]
 
 [link.windows]
-c_sources = ["native/core_link.c"]
-cc_flags = ["-O2"]
-objects = ["../../../core/target/release/bunker_core.lib"]
-libs = ["ws2_32", "bcrypt", "userenv", "ntdll", "advapi32"]
+c_sources = ["native/platform.cpp"]
+cc_flags = ["-std=c++17", "-O2", "-D_CRT_SECURE_NO_WARNINGS","-I../../deps/vcpkg/installed/x64-windows-static-md/include"]
+objects = ["../../deps/vcpkg/installed/x64-windows-static-md/lib/archive.lib","../../deps/vcpkg/installed/x64-windows-static-md/lib/lzma.lib","../../deps/vcpkg/installed/x64-windows-static-md/lib/libzs.lib"]
+libs = ["ws2_32", "winhttp", "version", "ole32", "crypt32","bcrypt","advapi32","user32"]

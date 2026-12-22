@@ -12,7 +12,7 @@ if grep -rn --exclude-dir=deps "Glass::liquid" pion/; then
   exit 1
 fi
 echo "0 hits"
-for p in pion/packages/model pion/packages/shell pion/cmd/app pion/cmd/shots; do
+for p in pion/packages/corelink pion/packages/model pion/packages/shell pion/cmd/app pion/cmd/shots; do
   echo "=== pionc check $p ==="
   "$PIONC" check "$p"
 done
